@@ -127,8 +127,11 @@ class Stand(unittest.TestCase):
             say("hold time is over")
         finally:
             say("taking the stack down")
-            subprocess.run(compose + ["down", "-v", "--remove-orphans"], cwd=ROOT, env=env,
-                           stdout=sys.stderr, stderr=sys.stderr)
+            down = subprocess.run(compose + ["down", "-v", "--remove-orphans"], cwd=ROOT, env=env,
+                                  stdout=sys.stderr, stderr=sys.stderr)
+            if down.returncode != 0:
+                raise RuntimeError("docker compose down exited with %d: the stack may be left on the test machine"
+                                   % down.returncode)
 
     def wait_healthy(self, compose, env, services):
         deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
