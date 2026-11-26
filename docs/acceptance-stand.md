@@ -97,16 +97,24 @@ forward, `-L 127.0.0.1:3900:127.0.0.1:3900`, because presigned URLs name
 
 The stand starts with an empty database and the seeded admin
 (`admin@test.com`, the development password of `docker-compose.local.yml`).
-Sign in and create a key through the forwarded port:
+Sign in and create a key through the forwarded port. The session cookie and
+the key are kept in a private temporary directory, never in the working tree
+and never printed:
 
 ```bash
-curl -sS -c jar -H 'Content-Type: application/json' \
+secrets="$(mktemp -d)"      # mode 700; removed in step 6
+curl -sS -o /dev/null -w 'login %{http_code}\n' -c "$secrets/cookies" \
+  -H 'Content-Type: application/json' \
   -d '{"email":"admin@test.com","password":"qwerty12"}' \
-  http://127.0.0.1:18080/api/auth/login
-curl -sS -b jar -H 'Content-Type: application/json' \
+  http://127.0.0.1:18080/api/auth/login                           # login 200
+curl -sS -o "$secrets/key.json" -w 'key %{http_code}\n' -b "$secrets/cookies" \
+  -H 'Content-Type: application/json' \
   -d '{"label":"acceptance stand","permissions":{"level":"manage","admin":false},"scope":{"mode":"all"}}' \
-  http://127.0.0.1:18080/api/v1/me/api-keys       # plainKey: the ska_ key, shown once
+  http://127.0.0.1:18080/api/v1/me/api-keys                       # key 201
 ```
+
+`$secrets/key.json` holds the key in `plainKey` (the `ska_` key, shown only
+once).
 
 Register the stand in the agent's MCP client as a server of its own
 (`http://127.0.0.1:18080/mcp`, header `X-Skein-Api-Key: <key>`), next to any
@@ -158,8 +166,8 @@ left="$(printf "%s\n" "$left" | sed "/^$/d")"
 ```
 
 Stop the agents that used the stand, delete the `skein-stand` configuration
-files of step 5 (or the whole temporary working folder) and close the SSH
-forwards. Without `progon cancel` the stand goes down by itself
+files of step 5 (or the whole temporary working folder) and `$secrets`, and
+close the SSH forwards. Without `progon cancel` the stand goes down by itself
 after `STAND_HOLD_SECONDS` (13200 s); the run's timeout (14400 s) is the upper
 bound. A stand needed for longer is started again from step 1: the new stand
 has a new, empty database.
