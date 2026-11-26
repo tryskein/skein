@@ -34,7 +34,9 @@ import signal
 import subprocess
 import sys
 import time
+import types
 import unittest
+from typing import NoReturn
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICES = ("skein-api", "skein-web", "skein-frontend")
@@ -43,19 +45,19 @@ BUILD_TAG = "worktree"
 BUILD_REGISTRY = "skein-stand"
 
 
-def say(message):
+def say(message: str) -> None:
     sys.stderr.write("stand: %s\n" % message)
     sys.stderr.flush()
 
 
-def required_env(name):
+def required_env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
         raise RuntimeError("%s is not set (the stand kind of .progon/skein.toml sets it)" % name)
     return value
 
 
-def run(args, env, capture=False):
+def run(args: list[str], env: dict[str, str], capture: bool = False) -> str:
     result = subprocess.run(
         args,
         cwd=ROOT,
@@ -69,7 +71,7 @@ def run(args, env, capture=False):
     return result.stdout.strip() if capture else ""
 
 
-def stop_on_sigterm(signum, frame):
+def stop_on_sigterm(signum: int, frame: types.FrameType | None) -> NoReturn:
     # The test timeout of the kind (timeout(1) around this process) ends it
     # with SIGTERM; turning that into SystemExit lets the finally block take
     # the stack down. progon cancel does not come this way (see the module
@@ -78,7 +80,7 @@ def stop_on_sigterm(signum, frame):
 
 
 class Stand(unittest.TestCase):
-    def test_stand(self):
+    def test_stand(self) -> None:
         mode = required_env("STAND_IMAGES")
         if mode not in ("build", "published"):
             self.fail("STAND_IMAGES=%s, expected build or published" % mode)
@@ -103,7 +105,7 @@ class Stand(unittest.TestCase):
         ]
 
         signal.signal(signal.SIGTERM, stop_on_sigterm)
-        built = {}
+        built: dict[str, str] = {}
         try:
             if mode == "build":
                 for service in SERVICES:
@@ -139,7 +141,7 @@ class Stand(unittest.TestCase):
                 raise RuntimeError("docker compose down exited with %d: the stack may be left on the test machine"
                                    % down.returncode)
 
-    def wait_healthy(self, compose, env, services):
+    def wait_healthy(self, compose: list[str], env: dict[str, str], services: tuple[str, ...]) -> None:
         deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
         pending = list(services)
         while pending:
