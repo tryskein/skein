@@ -129,7 +129,7 @@ class Stand(unittest.TestCase):
                 if mode == "build":
                     self.assertEqual(image_id, built[service],
                                      "%s runs an image other than the one built from the snapshot" % service)
-            for service, port in (("skein-frontend", "5102"), ("skein-api", "5103")):
+            for service, port in (("skein-frontend", "5102"), ("skein-api", "5103"), ("garage", "3900")):
                 published = run(compose + ["port", service, port], env, capture=True)
                 say("port %s %s -> %s" % (service, port, published))
 
