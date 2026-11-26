@@ -109,6 +109,28 @@ Register the stand in the agent's MCP client as a server of its own
 other Skein server it has, and call `skein_whoami`: it answers with the user
 `admin`. The key lives and dies with the stand's database.
 
+Where the server is registered:
+
+- Only in the configuration of the agent's working folder, never in the
+  client's user-wide or otherwise shared configuration. For Claude Code that is
+  the folder's `.mcp.json`:
+
+  ```json
+  {"mcpServers": {"skein-stand": {"type": "http", "url": "http://127.0.0.1:18080/mcp",
+    "headers": {"X-Skein-Api-Key": "<key>"}}}}
+  ```
+
+  plus `{"enabledMcpjsonServers": ["skein-stand"]}` in the folder's
+  `.claude/settings.local.json`, so the server is used without an approval
+  prompt. Write both with mode `600`; the key never goes on a command line.
+- The files are never committed and are removed together with the stand
+  (step 6).
+- A client that cannot take an MCP server from its working folder without a
+  change to its shared configuration is not connected to a stand: ask the
+  owner of the check instead of editing that configuration.
+- The agent runs where its client is already signed in; no credentials are
+  copied anywhere to reach the stand.
+
 ## 6. Remove
 
 ```bash
@@ -123,7 +145,9 @@ ssh <vm> "docker ps -a --format '{{.Names}}' | grep -c skein-stand-<grant>; \
           ss -ltn | grep -c '127.0.0.1:8080 '"     # both 0
 ```
 
-Close the SSH forwards. Without `progon cancel` the stand goes down by itself
+Stop the agents that used the stand, delete the `skein-stand` configuration
+files of step 5 (or the whole temporary working folder) and close the SSH
+forwards. Without `progon cancel` the stand goes down by itself
 after `STAND_HOLD_SECONDS` (13200 s); the run's timeout (14400 s) is the upper
 bound. A stand needed for longer is started again from step 1: the new stand
 has a new, empty database.
