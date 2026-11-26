@@ -142,23 +142,30 @@ class Stand(unittest.TestCase):
                                    % down.returncode)
 
     def wait_healthy(self, compose: list[str], env: dict[str, str], services: tuple[str, ...]) -> None:
+        # Every service of the stack restarts unless stopped, so a container
+        # that is exited or restarting may still come up: only the budget ends
+        # the wait. `ps -a` also lists a stopped container.
         deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
         pending = list(services)
+        last_state: dict[str, str] = {}
         while pending:
             for service in list(pending):
-                container = run(compose + ["ps", "-q", service], env, capture=True)
+                container = run(compose + ["ps", "-a", "-q", service], env, capture=True)
+                if not container:
+                    self.fail("%s has no container" % service)
                 state = json.loads(run(["docker", "inspect", "-f", "{{json .State}}", container], env, capture=True))
+                restarts = run(["docker", "inspect", "-f", "{{.RestartCount}}", container], env, capture=True)
                 health = (state.get("Health") or {}).get("Status")
                 if health == "healthy":
                     say("%s is healthy" % service)
                     pending.remove(service)
-                elif not state.get("Running"):
-                    run(compose + ["logs", "--no-color", "--tail", "100", service], env)
-                    self.fail("%s is not running (%s)" % (service, state.get("Status")))
+                else:
+                    last_state[service] = "status %s, health %s, restarts %s" % (state.get("Status"), health, restarts)
             if pending and time.monotonic() > deadline:
                 for service in pending:
                     run(compose + ["logs", "--no-color", "--tail", "100", service], env)
-                self.fail("not healthy within %d s: %s" % (HEALTH_TIMEOUT_SECONDS, ", ".join(pending)))
+                self.fail("not healthy within %d s: %s" % (
+                    HEALTH_TIMEOUT_SECONDS, "; ".join("%s (%s)" % (name, last_state[name]) for name in pending)))
             if pending:
                 time.sleep(5)
 
