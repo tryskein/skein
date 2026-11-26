@@ -123,20 +123,32 @@ other Skein server it has, and call `skein_whoami`: it answers with the user
 
 Where the server is registered:
 
-- Only in the configuration of the agent's working folder, never in the
-  client's user-wide or otherwise shared configuration. For Claude Code that is
-  the folder's `.mcp.json`:
+- Only in a new, empty working folder made for the acceptance agent, never in
+  an existing working folder (its own configuration would be overwritten and
+  then deleted in step 6) and never in the client's user-wide or otherwise
+  shared configuration. For Claude Code the folder gets a `.mcp.json` with the
+  server and a `.claude/settings.local.json` that enables it, so it is used
+  without an approval prompt. The key goes from `$secrets/key.json` into the
+  file, not through a command line:
 
-  ```json
-  {"mcpServers": {"skein-stand": {"type": "http", "url": "http://127.0.0.1:18080/mcp",
-    "headers": {"X-Skein-Api-Key": "<key>"}}}}
+  ```bash
+  agent_dir=<a new folder the agent's client may open>
+  mkdir -m 700 "$agent_dir" "$agent_dir/.claude"
+  python3 - "$secrets/key.json" "$agent_dir" <<'EOF'
+  import json, os, sys
+  key = json.load(open(sys.argv[1]))["plainKey"]
+  os.umask(0o077)
+  server = {"type": "http", "url": "http://127.0.0.1:18080/mcp",
+            "headers": {"X-Skein-Api-Key": key}}
+  json.dump({"mcpServers": {"skein-stand": server}},
+            open(os.path.join(sys.argv[2], ".mcp.json"), "w"), indent=2)
+  json.dump({"enabledMcpjsonServers": ["skein-stand"]},
+            open(os.path.join(sys.argv[2], ".claude", "settings.local.json"), "w"), indent=2)
+  EOF
   ```
 
-  plus `{"enabledMcpjsonServers": ["skein-stand"]}` in the folder's
-  `.claude/settings.local.json`, so the server is used without an approval
-  prompt. Write both with mode `600`; the key never goes on a command line.
-- The files are never committed and are removed together with the stand
-  (step 6).
+- The folder is not in any repository, and it is removed together with the
+  stand (step 6).
 - A client that cannot take an MCP server from its working folder without a
   change to its shared configuration is not connected to a stand: ask the
   owner of the check instead of editing that configuration.
@@ -165,9 +177,8 @@ left="$(printf "%s\n" "$left" | sed "/^$/d")"
 [ -z "$left" ] || { printf "left on the test machine:\n%s\n" "$left"; exit 1; }'
 ```
 
-Stop the agents that used the stand, delete the `skein-stand` configuration
-files of step 5 (or the whole temporary working folder) and `$secrets`, and
-close the SSH forwards. Without `progon cancel` the stand goes down by itself
-after `STAND_HOLD_SECONDS` (13200 s); the run's timeout (14400 s) is the upper
-bound. A stand needed for longer is started again from step 1: the new stand
+Stop the agents that used the stand, delete `$agent_dir` and `$secrets` of
+step 5, and close the SSH forwards. Without `progon cancel` the stand goes
+down by itself after `STAND_HOLD_SECONDS` (13200 s); the run's timeout
+(14400 s) is the upper bound. A stand needed for longer is started again from step 1: the new stand
 has a new, empty database.
