@@ -152,8 +152,14 @@ Where the server is registered:
 - A client that cannot take an MCP server from its working folder without a
   change to its shared configuration is not connected to a stand: ask the
   owner of the check instead of editing that configuration.
-- The agent runs where its client is already signed in; no credentials are
-  copied anywhere to reach the stand.
+- The acceptance agent is started the standard way of the environment it
+  works in, where its client is already signed in, with `$agent_dir` as its
+  working folder. When that environment is an agent orchestrator such as
+  Zavod, the agent is started only by the orchestrator's own launch, into a
+  place where the agent is already signed in. No new environment (container,
+  machine, account) is set up for a stand, no credentials are copied, and the
+  check takes as few steps as it needs: one task, one answer, then the agent
+  is stopped.
 
 ## 6. Remove
 
