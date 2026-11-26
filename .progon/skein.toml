@@ -5,15 +5,15 @@ root = ".."
 repo = "."
 
 [[source]]
-repo = "../skein-api"
+repo = "projects/skein-api"
 dest = "projects/skein-api"
 
 [[source]]
-repo = "../skein-web"
+repo = "projects/skein-web"
 dest = "projects/skein-web"
 
 [[source]]
-repo = "../skein-frontend"
+repo = "projects/skein-frontend"
 dest = "projects/skein-frontend"
 exclude = ["node_modules/**"]
 
@@ -39,7 +39,7 @@ memory_mib = 1024
 timeout_seconds = 5400
 test_timeout_seconds = 3500
 
-# Product e2e: builds the three images from the sibling working trees and runs
+# Product e2e: builds the three images from the working trees in projects/ and runs
 # the Playwright suite against a live stack. The harness is started by a wrapper
 # test because progon has no adapter for plain scripts.
 [kind.e2e]
@@ -54,8 +54,8 @@ pattern = "e2e_test.py"
 
 # Acceptance stand: a disposable Skein stack held on the test machine for
 # checks by hand or by agents (see DEVELOPMENT.md, "Acceptance stand on the
-# test machines"). `stand` builds the three images from the sibling working
-# trees; `stand-published` runs the release pinned in versions.env. The
+# test machines"). `stand` builds the three images from the working trees in
+# projects/; `stand-published` runs the release pinned in versions.env. The
 # wrapper test only reports whether the stack came up; the stand ends with
 # `progon cancel <run>` or after STAND_HOLD_SECONDS.
 [kind.stand]

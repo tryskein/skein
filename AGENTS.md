@@ -145,8 +145,8 @@ progon skein e2e
 ```
 
 The snapshot holds this repository plus the working trees of skein-api,
-skein-web and skein-frontend (taken from the sibling directories, placed under
-`projects/`), so the harness builds all three images from them. The kind
+skein-web and skein-frontend (taken from `projects/<service>`, placed at the
+same paths), so the harness builds all three images from them. The kind
 installs the frontend dependencies with `npm ci`, runs `scripts/e2e-test.sh`
 through the small wrapper test `.progon/e2e_test.py` (progon has no adapter for
 plain scripts) and is green only when the harness is: the harness itself fails a

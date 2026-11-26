@@ -7,7 +7,7 @@ stack lives on the test machine and nothing is started where the agents run.
 
 | Kind | Images |
 |---|---|
-| `progon skein stand` | built in the run from the working trees of skein-api, skein-web and skein-frontend (the sibling directories of this repository) |
+| `progon skein stand` | built in the run from the working trees of skein-api, skein-web and skein-frontend (`projects/<service>`) |
 | `progon skein stand-published` | the release pinned in `versions.env`, nothing is built |
 
 The wrapper test `.progon/stand_test.py` starts `docker-compose.local.yml`
