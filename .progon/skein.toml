@@ -22,7 +22,8 @@ max_mib = 512
 
 [limits]
 max_cpu = 12
-# The stand kinds hold a stack for hours; the e2e kind sets its own, shorter timeouts.
+# The stand kinds hold a stack for hours; the other kinds keep the shorter
+# timeouts of [defaults].
 max_timeout_seconds = 14400
 max_test_timeout_seconds = 14400
 
