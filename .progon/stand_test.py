@@ -17,9 +17,13 @@ What it does, in order:
 3. Waits until skein-api and skein-frontend are healthy, prints the image of
    every service container (in build mode it must be the image built in step
    1) and the line `stand: ready`.
-4. Holds the stack for `STAND_HOLD_SECONDS`, then takes it down. `progon
-   cancel <run>` removes it earlier; the run's grant takes every container,
-   network and volume of the run with it.
+4. Holds the stack for `STAND_HOLD_SECONDS`, then takes it down; it also
+   takes it down when a step fails or the test timeout ends it. `progon
+   cancel <run>` removes it earlier, and not through this file: cancel stops
+   the whole runner container, whose first process is progon's shell, so this
+   process gets no signal to act on. The stack goes with the grant: the
+   broker labels every container, volume and network the run creates with
+   `progon.grant`, and releasing the grant removes them all.
 
 Every `stand:` line goes to stderr at once, so it can be read while the run
 is still going; the unittest result line comes last on stdout.
@@ -66,8 +70,10 @@ def run(args, env, capture=False):
 
 
 def stop_on_sigterm(signum, frame):
-    # progon cancel and the run timeout end the runner with SIGTERM; turning it
-    # into SystemExit lets the finally block take the stack down.
+    # The test timeout of the kind (timeout(1) around this process) ends it
+    # with SIGTERM; turning that into SystemExit lets the finally block take
+    # the stack down. progon cancel does not come this way (see the module
+    # docstring).
     raise SystemExit("stand: stopped by signal %d" % signum)
 
 
