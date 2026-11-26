@@ -1,0 +1,156 @@
+"""Keeps a disposable Skein stack (a "stand") running on a test machine.
+
+The stand is for checks by hand or by agents against a live Skein: it is not
+a test of its own, and its verdict says only whether the stack came up. The
+python adapter of progon runs this file because progon has no adapter for
+plain scripts.
+
+What it does, in order:
+
+1. Takes the images: `STAND_IMAGES=build` builds skein-api, skein-web and
+   skein-frontend from the snapshot (`projects/<service>`, the working trees
+   the run recorded with their HEADs); `STAND_IMAGES=published` uses the
+   release pinned in versions.env.
+2. Starts docker-compose.local.yml (with .progon/stand.compose.yml) through
+   the run's Docker broker. The broker publishes the stack's ports on the
+   loopback of the test machine; the lines `stand: port ...` name them.
+3. Waits until skein-api and skein-frontend are healthy, prints the image of
+   every service container (in build mode it must be the image built in step
+   1) and the line `stand: ready`.
+4. Holds the stack for `STAND_HOLD_SECONDS`, then takes it down. `progon
+   cancel <run>` removes it earlier; the run's grant takes every container,
+   network and volume of the run with it.
+
+Every `stand:` line goes to stderr at once, so it can be read while the run
+is still going; the unittest result line comes last on stdout.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVICES = ("skein-api", "skein-web", "skein-frontend")
+HEALTH_TIMEOUT_SECONDS = 900
+BUILD_TAG = "worktree"
+BUILD_REGISTRY = "skein-stand"
+
+
+def say(message):
+    sys.stderr.write("stand: %s\n" % message)
+    sys.stderr.flush()
+
+
+def required_env(name):
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError("%s is not set (the stand kind of .progon/skein.toml sets it)" % name)
+    return value
+
+
+def run(args, env, capture=False):
+    result = subprocess.run(
+        args,
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE if capture else sys.stderr,
+        stderr=sys.stderr,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("%s exited with %d" % (" ".join(args), result.returncode))
+    return result.stdout.strip() if capture else ""
+
+
+def stop_on_sigterm(signum, frame):
+    # progon cancel and the run timeout end the runner with SIGTERM; turning it
+    # into SystemExit lets the finally block take the stack down.
+    raise SystemExit("stand: stopped by signal %d" % signum)
+
+
+class Stand(unittest.TestCase):
+    def test_stand(self):
+        mode = required_env("STAND_IMAGES")
+        if mode not in ("build", "published"):
+            self.fail("STAND_IMAGES=%s, expected build or published" % mode)
+        public_url = required_env("STAND_PUBLIC_URL")
+        hold_seconds = int(required_env("STAND_HOLD_SECONDS"))
+        grant = required_env("PROGON_GRANT_ID")
+
+        env = dict(os.environ)
+        env["STAND_NETWORK"] = "skein-stand-%s" % grant
+        env["SKEIN_AGENT_PUBLIC_URL"] = public_url
+        if mode == "build":
+            # The shell environment wins over --env-file, so the image names of
+            # the base file resolve to the images built below.
+            env["SKEIN_REGISTRY"] = BUILD_REGISTRY
+            env["SKEIN_VERSION"] = BUILD_TAG
+        compose = [
+            "docker", "compose",
+            "--env-file", "versions.env",
+            "-f", "docker-compose.local.yml",
+            "-f", ".progon/stand.compose.yml",
+            "-p", "skein-stand-%s" % grant,
+        ]
+
+        signal.signal(signal.SIGTERM, stop_on_sigterm)
+        built = {}
+        try:
+            if mode == "build":
+                for service in SERVICES:
+                    tag = "%s/%s:skein-%s" % (BUILD_REGISTRY, service, BUILD_TAG)
+                    say("building %s from projects/%s" % (tag, service))
+                    run(["docker", "build", "-t", tag, "projects/%s" % service], env)
+                    built[service] = run(["docker", "image", "inspect", "-f", "{{.Id}}", tag], env, capture=True)
+
+            say("starting the stack (images: %s, agent public URL: %s)" % (mode, public_url))
+            run(compose + ["up", "-d"], env)
+            self.wait_healthy(compose, env, ("skein-api", "skein-frontend"))
+
+            for service in SERVICES:
+                container = run(compose + ["ps", "-q", service], env, capture=True)
+                image_id = run(["docker", "inspect", "-f", "{{.Image}}", container], env, capture=True)
+                image_ref = run(["docker", "inspect", "-f", "{{.Config.Image}}", container], env, capture=True)
+                say("image %s %s %s" % (service, image_ref, image_id))
+                if mode == "build":
+                    self.assertEqual(image_id, built[service],
+                                     "%s runs an image other than the one built from the snapshot" % service)
+            for service, port in (("skein-frontend", "5102"), ("skein-api", "5103")):
+                published = run(compose + ["port", service, port], env, capture=True)
+                say("port %s %s -> %s" % (service, port, published))
+
+            say("ready; held for %d s or until progon cancel" % hold_seconds)
+            time.sleep(hold_seconds)
+            say("hold time is over")
+        finally:
+            say("taking the stack down")
+            subprocess.run(compose + ["down", "-v", "--remove-orphans"], cwd=ROOT, env=env,
+                           stdout=sys.stderr, stderr=sys.stderr)
+
+    def wait_healthy(self, compose, env, services):
+        deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
+        pending = list(services)
+        while pending:
+            for service in list(pending):
+                container = run(compose + ["ps", "-q", service], env, capture=True)
+                state = json.loads(run(["docker", "inspect", "-f", "{{json .State}}", container], env, capture=True))
+                health = (state.get("Health") or {}).get("Status")
+                if health == "healthy":
+                    say("%s is healthy" % service)
+                    pending.remove(service)
+                elif not state.get("Running"):
+                    run(compose + ["logs", "--no-color", "--tail", "100", service], env)
+                    self.fail("%s is not running (%s)" % (service, state.get("Status")))
+            if pending and time.monotonic() > deadline:
+                for service in pending:
+                    run(compose + ["logs", "--no-color", "--tail", "100", service], env)
+                self.fail("not healthy within %d s: %s" % (HEALTH_TIMEOUT_SECONDS, ", ".join(pending)))
+            if pending:
+                time.sleep(5)
+
+
+if __name__ == "__main__":
+    unittest.main()

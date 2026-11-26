@@ -22,6 +22,9 @@ max_mib = 512
 
 [limits]
 max_cpu = 12
+# The stand kinds hold a stack for hours; the e2e kind sets its own, shorter timeouts.
+max_timeout_seconds = 14400
+max_test_timeout_seconds = 14400
 
 [defaults]
 adapter = "python"
@@ -48,3 +51,27 @@ prepare = [
 mode = "unittest-files"
 start = ".progon"
 pattern = "e2e_test.py"
+
+# Acceptance stand: a disposable Skein stack held on the test machine for
+# checks by hand or by agents (see DEVELOPMENT.md, "Acceptance stand on the
+# test machines"). `stand` builds the three images from the sibling working
+# trees; `stand-published` runs the release pinned in versions.env. The
+# wrapper test only reports whether the stack came up; the stand ends with
+# `progon cancel <run>` or after STAND_HOLD_SECONDS.
+[kind.stand]
+env = { STAND_IMAGES = "build", STAND_PUBLIC_URL = "http://127.0.0.1:18080", STAND_HOLD_SECONDS = "13200" }
+timeout_seconds = 14400
+test_timeout_seconds = 14300
+[kind.stand.options]
+mode = "unittest-files"
+start = ".progon"
+pattern = "stand_test.py"
+
+[kind.stand-published]
+env = { STAND_IMAGES = "published", STAND_PUBLIC_URL = "http://127.0.0.1:18080", STAND_HOLD_SECONDS = "13200" }
+timeout_seconds = 14400
+test_timeout_seconds = 14300
+[kind.stand-published.options]
+mode = "unittest-files"
+start = ".progon"
+pattern = "stand_test.py"

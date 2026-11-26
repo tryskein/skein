@@ -1,0 +1,129 @@
+# Acceptance stand on the test machines
+
+A stand is a disposable Skein stack held on a test machine for checks by hand
+or by agents against a live Skein: an agent connects to its MCP server, a
+person opens its UI. It runs as a progon kind of `.progon/skein.toml`, so the
+stack lives on the test machine and nothing is started where the agents run.
+
+| Kind | Images |
+|---|---|
+| `progon skein stand` | built in the run from the working trees of skein-api, skein-web and skein-frontend (the sibling directories of this repository) |
+| `progon skein stand-published` | the release pinned in `versions.env`, nothing is built |
+
+The wrapper test `.progon/stand_test.py` starts `docker-compose.local.yml`
+(with the overlay `.progon/stand.compose.yml`) through the run's Docker broker,
+waits until skein-api and skein-frontend are healthy, prints what it started
+and holds the stack. Its verdict says only whether the stack came up.
+
+The broker publishes the stack's ports on the loopback of the test machine
+only: `127.0.0.1:8080` (UI, MCP, `/agent/v1`), `127.0.0.1:5103` (public REST
+API) and `127.0.0.1:3900` (S3, presigned attachment URLs). The ports are fixed
+by the compose file, so **one stand per test machine at a time**.
+
+The commands below use `<run>` for the run id progon prints at start,
+`<vm>` for the SSH address of the test machine the run took (as in the progon
+client configuration), `<vm-root>` for its progon-server root and `<grant>` for
+the run's grant id.
+
+## 1. Record the revisions
+
+The snapshot of a run is the working trees as they are, committed or not. A
+stand that must match given commits starts from clean trees:
+
+```bash
+for r in . projects/skein-api projects/skein-web projects/skein-frontend; do
+  echo "$r $(git -C "$r" rev-parse HEAD) changes=$(git -C "$r" status --porcelain | wc -l)"
+done
+```
+
+Every line must show `changes=0`. Keep the four hashes.
+
+## 2. Start
+
+```bash
+progon skein stand --background            # or: progon skein stand-published --background
+progon status <run>                        # names the test machine and the grant
+```
+
+The run records the HEAD of each tree and whether it was dirty in
+`~/.cache/progon/runs/<run>/plan.json`, key `snapshot.repositories`
+(`head`, `dirty`). They must equal the hashes of step 1 with `dirty` false;
+otherwise the stand is not the one asked for: cancel it (step 6).
+
+## 3. Wait for `stand: ready`
+
+The wrapper writes its `stand:` lines while the run goes on; progon keeps them
+on the test machine:
+
+```bash
+ssh <vm> "grep '^stand:' <vm-root>/runs/<grant>/results/python/stream.log"
+```
+
+`progon status <run>` shows the last of them. The stand is up when
+`stand: ready` appears. The lines before it name:
+
+- `stand: image <service> <image> <image id>` — the image each service
+  container runs (with `stand`, `<image>` is the name the broker gave the
+  build; the id is what counts). With `stand` the wrapper fails the run if a
+  container runs any image other than the one it built from the snapshot, so
+  together with step 2 the stand runs the recorded commits.
+- `stand: port <service> <port> -> <address>` — where the broker published
+  the port on the test machine.
+
+A run that ends before `stand: ready` failed to bring the stack up:
+`progon wait <run>` and `progon show <run> --failed` show why.
+
+## 4. Reach the stand
+
+From the machine where the agent or the person works, forward a local port to
+the stand over SSH:
+
+```bash
+ssh -N -L 127.0.0.1:18080:127.0.0.1:8080 <vm>
+curl -fsS http://127.0.0.1:18080/healthz          # → 200
+```
+
+Keep the local port **18080**: the stand's `SKEIN_AGENT_PUBLIC_URL` is
+`http://127.0.0.1:18080` (`STAND_PUBLIC_URL` in the kind), and the task
+monitor's bootstrap points agents to that address. Attachments need a second
+forward, `-L 127.0.0.1:3900:127.0.0.1:3900`, because presigned URLs name
+`localhost:3900`.
+
+## 5. Get an API key and check MCP
+
+The stand starts with an empty database and the seeded admin
+(`admin@test.com`, the development password of `docker-compose.local.yml`).
+Sign in and create a key through the forwarded port:
+
+```bash
+curl -sS -c jar -H 'Content-Type: application/json' \
+  -d '{"email":"admin@test.com","password":"qwerty12"}' \
+  http://127.0.0.1:18080/api/auth/login
+curl -sS -b jar -H 'Content-Type: application/json' \
+  -d '{"label":"acceptance stand","permissions":{"level":"manage","admin":false},"scope":{"mode":"all"}}' \
+  http://127.0.0.1:18080/api/v1/me/api-keys       # plainKey: the ska_ key, shown once
+```
+
+Register the stand in the agent's MCP client as a server of its own
+(`http://127.0.0.1:18080/mcp`, header `X-Skein-Api-Key: <key>`), next to any
+other Skein server it has, and call `skein_whoami`: it answers with the user
+`admin`. The key lives and dies with the stand's database.
+
+## 6. Remove
+
+```bash
+progon cancel <run>
+```
+
+The grant of the run takes every container, network and volume of the stack
+with it. Check that nothing is left:
+
+```bash
+ssh <vm> "docker ps -a --format '{{.Names}}' | grep -c skein-stand-<grant>; \
+          ss -ltn | grep -c '127.0.0.1:8080 '"     # both 0
+```
+
+Close the SSH forwards. Without `progon cancel` the stand goes down by itself
+after `STAND_HOLD_SECONDS` (13200 s); the run's timeout (14400 s) is the upper
+bound. A stand needed for longer is started again from step 1: the new stand
+has a new, empty database.

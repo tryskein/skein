@@ -158,6 +158,10 @@ Docker, `./scripts/e2e-test.sh -- -g '<test title>'`.
 The integration harness of skein-api is covered by `progon api integ` in that
 repository.
 
+The kinds `stand` and `stand-published` hold a disposable Skein stack on a
+test machine for live checks by hand or by agents; they are not tests. How to
+start, reach, check and remove one: `docs/acceptance-stand.md`.
+
 ### Definition of done
 
 - unit tests — after every round of edits, in the repository you changed;

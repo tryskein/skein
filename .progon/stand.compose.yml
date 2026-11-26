@@ -1,0 +1,8 @@
+# Overlay of docker-compose.local.yml for the acceptance stand (.progon/stand_test.py).
+#
+# The base file names its network `skein-local`; on a shared test machine two
+# stands, or a stand and a developer's local stack, would meet on that name.
+# Each stand gets the network of its own run instead.
+networks:
+  default:
+    name: ${STAND_NETWORK:?STAND_NETWORK is not set - the stand is started by .progon/stand_test.py}
