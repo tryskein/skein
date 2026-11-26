@@ -47,8 +47,12 @@ progon status <run>                        # names the test machine and the gran
 
 The run records the HEAD of each tree and whether it was dirty in
 `~/.cache/progon/runs/<run>/plan.json`, key `snapshot.repositories`
-(`head`, `dirty`). They must equal the hashes of step 1 with `dirty` false;
-otherwise the stand is not the one asked for: cancel it (step 6).
+(`head`, `dirty`), before it copies the files. So do not change the four
+trees (no commit, checkout or edit) until the run has printed
+`stand: ready` (step 3). Then run the loop of step 1 again: it must still
+print the same hashes with `changes=0`, and they must equal `head` with
+`dirty` false. Otherwise the stand is not the one asked for: remove it
+(step 6).
 
 ## 3. Wait for `stand: ready`
 
