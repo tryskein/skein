@@ -53,8 +53,8 @@ start = ".progon"
 pattern = "e2e_test.py"
 
 # Acceptance stand: a disposable Skein stack held on the test machine for
-# checks by hand or by agents (see DEVELOPMENT.md, "Acceptance stand on the
-# test machines"). `stand` builds the three images from the working trees in
+# checks by hand or by agents; the procedure is docs/acceptance-stand.md.
+# `stand` builds the three images from the working trees in
 # projects/; `stand-published` runs the release pinned in versions.env. The
 # wrapper test only reports whether the stack came up; the stand ends with
 # `progon cancel <run>` or after STAND_HOLD_SECONDS.
