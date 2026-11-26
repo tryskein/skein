@@ -93,6 +93,9 @@ class Stand(unittest.TestCase):
         env = dict(os.environ)
         env["STAND_NETWORK"] = "skein-stand-%s" % grant
         env["SKEIN_AGENT_PUBLIC_URL"] = public_url
+        # The browser opens the stand at the forwarded public URL, so that is
+        # the origin the bucket's CORS rule must allow for attachments.
+        env["S3_CORS_ALLOWED_ORIGINS"] = public_url
         if mode == "build":
             # The shell environment wins over --env-file, so the image names of
             # the base file resolve to the images built below.
