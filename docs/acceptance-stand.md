@@ -13,8 +13,7 @@ stack lives on the test machine and nothing is started where the agents run.
 The wrapper test `.progon/stand_test.py` starts `docker-compose.local.yml`
 (with the overlay `.progon/stand.compose.yml`) through the run's Docker broker,
 waits until skein-api and skein-frontend are healthy and the MCP endpoint
-answers, prints what it started
-and holds the stack. Its verdict says only whether the stack came up.
+answers, prints what it started and holds the stack. Its verdict says only whether the stack came up.
 
 The broker publishes the stack's ports on the loopback of the test machine
 only: `127.0.0.1:8080` (UI, MCP, `/agent/v1`), `127.0.0.1:5103` (public REST
@@ -136,14 +135,22 @@ Where the server is registered:
 
 ```bash
 progon cancel <run>
+progon wait <run>      # returns once the run has ended and its grant is released
 ```
 
-The grant of the run takes every container, network and volume of the stack
-with it. Check that nothing is left:
+The broker labels every container, volume and network of the run with
+`progon.grant=<grant>`, and releasing the grant removes them. Check that
+nothing of the stand is left and that its ports are free; the command exits
+non-zero and prints what it found when something is left:
 
 ```bash
-ssh <vm> "docker ps -a --format '{{.Names}}' | grep -c skein-stand-<grant>; \
-          ss -ltn | grep -c '127.0.0.1:8080 '"     # both 0
+ssh <vm> 'g=<grant>
+left="$(docker ps -aq --filter label=progon.grant=$g)
+$(docker volume ls -q --filter label=progon.grant=$g)
+$(docker network ls -q --filter label=progon.grant=$g)
+$(ss -Hltn "src 127.0.0.1 and ( sport = :8080 or sport = :5103 or sport = :3900 )")"
+left="$(printf "%s\n" "$left" | sed "/^$/d")"
+[ -z "$left" ] || { printf "left on the test machine:\n%s\n" "$left"; exit 1; }'
 ```
 
 Stop the agents that used the stand, delete the `skein-stand` configuration
