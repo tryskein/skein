@@ -59,6 +59,10 @@ pattern = "e2e_test.py"
 # projects/; `stand-published` runs the release pinned in versions.env. The
 # wrapper test only reports whether the stack came up; the stand ends with
 # `progon cancel <run>` or after STAND_HOLD_SECONDS.
+# `stand` keeps the broker room of [defaults]: it builds the same three images
+# as e2e. `stand-published` builds nothing; its room is what the broker
+# reserves for the seven containers of the stack (1 CPU and 512 MiB each,
+# Garage 0.5 CPU), measured on a run.
 [kind.stand]
 env = { STAND_IMAGES = "build", STAND_PUBLIC_URL = "http://127.0.0.1:18080", STAND_HOLD_SECONDS = "13200" }
 timeout_seconds = 14400
@@ -70,6 +74,8 @@ pattern = "stand_test.py"
 
 [kind.stand-published]
 env = { STAND_IMAGES = "published", STAND_PUBLIC_URL = "http://127.0.0.1:18080", STAND_HOLD_SECONDS = "13200" }
+broker_cpu = 7
+broker_memory_mib = 3584
 timeout_seconds = 14400
 test_timeout_seconds = 14300
 [kind.stand-published.options]
