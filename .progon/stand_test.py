@@ -14,9 +14,10 @@ What it does, in order:
 2. Starts docker-compose.local.yml (with .progon/stand.compose.yml) through
    the run's Docker broker. The broker publishes the stack's ports on the
    loopback of the test machine; the lines `stand: port ...` name them.
-3. Waits until skein-api and skein-frontend are healthy, prints the image of
-   every service container (in build mode it must be the image built in step
-   1) and the line `stand: ready`.
+3. Waits until skein-api and skein-frontend are healthy and the MCP endpoint
+   of the entry point answers, prints the image of every service container
+   (in build mode it must be the image built in step 1) and the line
+   `stand: ready`.
 4. Holds the stack for `STAND_HOLD_SECONDS`, then takes it down; it also
    takes it down when a step fails or the test timeout ends it. `progon
    cancel <run>` removes it earlier, and not through this file: cancel stops
@@ -41,6 +42,7 @@ from typing import NoReturn
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICES = ("skein-api", "skein-web", "skein-frontend")
 HEALTH_TIMEOUT_SECONDS = 900
+MCP_TIMEOUT_SECONDS = 120
 BUILD_TAG = "worktree"
 BUILD_REGISTRY = "skein-stand"
 
@@ -117,6 +119,7 @@ class Stand(unittest.TestCase):
             say("starting the stack (images: %s, agent public URL: %s)" % (mode, public_url))
             run(compose + ["up", "-d"], env)
             self.wait_healthy(compose, env, ("skein-api", "skein-frontend"))
+            self.wait_mcp(compose, env)
 
             for service in SERVICES:
                 container = run(compose + ["ps", "-q", service], env, capture=True)
@@ -168,6 +171,30 @@ class Stand(unittest.TestCase):
                     HEALTH_TIMEOUT_SECONDS, "; ".join("%s (%s)" % (name, last_state[name]) for name in pending)))
             if pending:
                 time.sleep(5)
+
+    def wait_mcp(self, compose: list[str], env: dict[str, str]) -> None:
+        # Healthy services answer /healthz, which checks none of their
+        # dependencies. The stand is for MCP clients, so it is ready only when
+        # the MCP endpoint of the entry point (frontend nginx -> skein-web ->
+        # skein-api) answers: without an API key that answer is 401.
+        deadline = time.monotonic() + MCP_TIMEOUT_SECONDS
+        probe = compose + [
+            "exec", "-T", "skein-frontend",
+            "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST",
+            "-H", "Content-Type: application/json", "-H", "Accept: application/json, text/event-stream",
+            "--data-raw", "{}", "http://localhost:5102/mcp",
+        ]
+        while True:
+            answer = subprocess.run(probe, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True)
+            code = answer.stdout.strip()
+            if code == "401":
+                say("MCP endpoint answers (401 without an API key)")
+                return
+            if time.monotonic() > deadline:
+                self.fail("the MCP endpoint did not answer 401 within %d s: HTTP %s, %s"
+                          % (MCP_TIMEOUT_SECONDS, code or "none", answer.stderr.strip()))
+            time.sleep(5)
 
 
 if __name__ == "__main__":

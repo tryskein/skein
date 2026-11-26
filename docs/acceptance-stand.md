@@ -12,7 +12,8 @@ stack lives on the test machine and nothing is started where the agents run.
 
 The wrapper test `.progon/stand_test.py` starts `docker-compose.local.yml`
 (with the overlay `.progon/stand.compose.yml`) through the run's Docker broker,
-waits until skein-api and skein-frontend are healthy, prints what it started
+waits until skein-api and skein-frontend are healthy and the MCP endpoint
+answers, prints what it started
 and holds the stack. Its verdict says only whether the stack came up.
 
 The broker publishes the stack's ports on the loopback of the test machine
