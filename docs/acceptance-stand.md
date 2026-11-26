@@ -80,10 +80,11 @@ A run that ends before `stand: ready` failed to bring the stack up:
 ## 4. Reach the stand
 
 From the machine where the agent or the person works, forward a local port to
-the stand over SSH:
+the stand over SSH (`-f` puts ssh in the background once the forward is up;
+step 6 ends that ssh process):
 
 ```bash
-ssh -N -L 127.0.0.1:18080:127.0.0.1:8080 <vm>
+ssh -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18080:127.0.0.1:8080 <vm>
 curl -fsS http://127.0.0.1:18080/healthz          # → 200
 ```
 
