@@ -429,20 +429,32 @@ such monitors of one agent can each wake it with the same event.
 
 ## Your own echo
 
-Your own comments come back as events. Each event carries `actorSessionId`.
-When it equals your current MCP session id (`skein_whoami` shows it), write
-that id into the exclusion file named in `usage` and do not answer. After an
-MCP reconnect, write the new id. The runner then drops events of that session
-before delivering them. An event without `actorSessionId` (a person, the REST
-API, the system) is never your echo.
+Your own comments come back as events. Each event carries `actorSessionId`;
+the runner excludes one session id at a time:
+
+- Until you write the exclusion file, the excluded session is the one that
+  minted the monitor (`SKEIN_EXCLUDE_SESSION` of the start command), with
+  `client` and without it.
+- With `client`, when `actorSessionId` equals your current MCP session id
+  (`skein_whoami` shows it), write that id into the exclusion file named in
+  `usage` and do not answer; after an MCP reconnect, write the new id. A
+  non-empty valid file replaces the mint's session and is read again on every
+  poll. An empty, missing or unreadable file does not lift the exclusion: the
+  last valid value stays, also across a restart.
+- Every poll sends the excluded id to the server, whose filter is best effort.
+  With `client` the runner also drops an event of that session before it
+  reaches stdout or a channel (the journal records it as own echo).
+- Without `client` there is no exclusion file: only the mint's session is
+  excluded, through the server's filter, so compare `actorSessionId` with your
+  current session yourself.
+
+An event without `actorSessionId` (a person, the REST API, the system) is
+never your echo.
 
 30 deliveries in a row to one addressee within 10 minutes that all carry the
 same `actorSessionId` print `degraded` `single_session_burst` once and widen the
 delivery window to 60 s; check whether that session is yours and write the
 exclusion file. No event is lost.
-
-Without `client` the session that minted the monitor is excluded, as before;
-there is no exclusion file.
 
 ## Lifecycle: cursor, restarts, issue close
 
