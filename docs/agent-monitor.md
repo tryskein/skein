@@ -36,24 +36,18 @@ them.
 
 1. The agent calls the MCP tool `skein_get_monitor_script`. The call makes the
    caller a watcher of the issue, mints a monitor token and returns the
-   commands that start the runner.
-2. The agent runs `prepare`, which creates a new private directory for the
-   token, and writes the token into the file `tokenFilePath` with its file
-   writing tool. The token never goes into a command line.
-3. With `client` (the name of the agent), the agent runs the `preflight`
-   command. Preflight looks at the agent's process, its environment and its
-   settings, chooses how events will reach this agent and prints one JSON line
-   with the choice and the **working command**. The agent starts the monitor
-   with the working command, as the line's `instruction` says. Without
-   `client`, the agent runs the `bootstrap` command under the Claude Code
-   `Monitor` tool, as before.
-4. Every command starts a short **starter**. The starter checks the Python
+   commands that start the runner. The agent writes the token into a private
+   file, never into a command line, and starts the monitor: with `client`
+   through **preflight**, which chooses how events will reach this agent and
+   prints the **working command**; without `client` with `bootstrap`. The
+   steps are in [Starting a monitor](#starting-a-monitor).
+2. Every command starts a short **starter**. The starter checks the Python
    version, downloads the loader from the same Skein server without any token
    (`GET /agent/v1/monitor-loader`) and runs it only if its SHA-256 equals
    `SKEIN_LOADER_SHA256` from the same command. The loader checks that the
    token file is private, downloads the runner with the token and runs it only
    if its SHA-256 equals `SKEIN_RUNNER_SHA256`.
-5. The runner polls, and delivers each event by the chosen method: as a line
+3. The runner polls, and delivers each event by the chosen method: as a line
    on its stdout, by exiting after a batch, or from a detached process through
    a delivery channel (the agent's own delivery command, a host, a terminal
    environment, or a blind terminal channel). With `client`, every delivery
