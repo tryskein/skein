@@ -274,8 +274,8 @@ queue.
 ### Environments without a channel
 
 These environments are recognised, but they cannot wake an agent from outside.
-The preflight line and the first `monitor_started` carry the message below in
-`hostMessage`.
+The preflight line carries the message below in `hostMessage` and among its
+`warnings`; the first `monitor_started` carries it among its `warnings`.
 
 | Record | Environment | Found by | Message (text of the line) |
 |---|---|---|---|
@@ -326,7 +326,7 @@ Every line is one JSON object.
 | Line | Fields |
 |---|---|
 | `preflight` | printed once by the preflight command; see [Starting a monitor](#starting-a-monitor) |
-| `monitor_started` | `event`, `issue`, `pollIntervalSec`. With `client`, the first start under a preflight result adds `preflightId`, `method`, `channel`, `reason`, `warnings`, `journal` and, in an environment without a channel, `hostMessage`; a restart under the same result prints only `{event, preflightId, method, channel}` |
+| `monitor_started` | `event`, `issue`, `pollIntervalSec`. With `client`, the first start under a preflight result adds `preflightId`, `method`, `channel`, `reason`, `warnings` and `journal`; the message of an environment without a channel is among its `warnings`. A restart under the same result prints only `{event, preflightId, method, channel}` |
 | `notification` | `event`, `notification` (type, ids, author, `actorSessionId`, `commentId`, `bodyPreview`, …). With `client`, in stream and exit-on-event, it fits the line limit of the agent's tool: `bodyPreview` is shortened first, then `summary`, then other optional fields; ids, type, `commentId` and `actorSessionId` are never cut. A cut line carries `deliveryCut` (the list of what was cut, or `true`) and, when the event has a `commentId`, `readWith: "skein_comment_get"` |
 | `notification_unfit` | with `client`, in stream and exit-on-event: `event`, `notificationId`, `action`, printed instead of an event whose minimal form does not fit the line limit; the event is in the journal. When even this line does not fit, the event is only in the journal |
 | `degraded` / `recovered` | `event`, `cause`, `issue`: a problem the runner works through, and its end. Never restart the monitor for them. Causes: `poll_failing`, `cursor_reset`, `delivery_unknown`, `ambiguous_terminal`, `addressee_changed`, `state_unavailable`, `journal_unavailable`, `channel_failing`, `single_session_burst` |
