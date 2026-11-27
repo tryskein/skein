@@ -259,7 +259,7 @@ conditions, or only through the journal.
 | `tmux` | 7 | blind | `TMUX_PANE` and `TMUX` | Linux, macOS |
 | `zellij` | 7 | blind | `ZELLIJ_PANE_ID` and `ZELLIJ_SESSION_NAME`; its CLI gives no PID of a pane's process, so it is never bound to a pane and never used, but it keeps outer channels from typing into it | Linux, macOS, Windows (never bound) |
 | `wezterm` | 7 | blind | `WEZTERM_PANE`; never bound to a pane, never used | Linux, macOS, Windows (never bound) |
-| `kitty` | 7 | blind | `KITTY_WINDOW_ID` and `KITTY_LISTEN_ON` (`allow_remote_control`) | Linux, macOS |
+| `kitty` | 7 | blind | `KITTY_WINDOW_ID` of digits and `KITTY_LISTEN_ON` (`allow_remote_control`); every call, the probe included, names that window | Linux, macOS |
 | `paseo-tab` | 7 | blind | `PASEO_TERMINAL_ID`; never bound to a tab, never used | Linux, macOS (never bound) |
 
 A **terminal** channel writes into the agent's terminal input; before every
