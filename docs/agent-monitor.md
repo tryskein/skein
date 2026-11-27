@@ -108,8 +108,14 @@ With `client`:
    "reason", "warnings", "journal", "command", "instruction", "hostMessage"?}`.
 4. Keep `command`, the working command, and start the monitor with it exactly
    as `instruction` says. The working command sets every `SKEIN_*` variable
-   it needs itself, so values left in the shell by an earlier command do not
-   change it. Every restart (the end of a tool's deadline, a new exit-on-event
+   the runner reads itself: `SKEIN_MONITOR_MODE=run`, `SKEIN_MONITOR_PREFLIGHT`
+   (the number of the result), the overrides `SKEIN_MONITOR_CHANNEL` and
+   `SKEIN_MONITOR_BLIND` as preflight saw them (empty when not given), the
+   start variables of the preflight command (`SKEIN_PUBLIC_URL`, `SKEIN_ISSUE`,
+   `SKEIN_TOKEN_FILE`, `SKEIN_EXCLUDE_SESSION`, `SKEIN_RUNNER_SHA256`,
+   `SKEIN_LOADER_SHA256`, `SKEIN_CLIENT`, `SKEIN_PLATFORM`) and the mint
+   parameters `SKEIN_SUBTREE` and `SKEIN_EVENT_TYPES`; values left in the
+   shell by an earlier command do not change it. Every restart (the end of a tool's deadline, a new exit-on-event
    cycle, a `delivered` stop) runs the same working command; no new preflight
    is needed.
 
@@ -289,8 +295,8 @@ and the agent's own method works as usual.
 
 ## Overrides
 
-Set them in the environment of both the `preflight` command and the working
-command; preflight copies them into the working command.
+Set them in the environment of the `preflight` command; the working command it
+prints carries them itself.
 
 | Variable | Value |
 |---|---|
@@ -408,7 +414,7 @@ skein_notifications or skein_comment_get.`, with no preview.
 | turn started | the channel confirmed a turn | done |
 | unknown | the answer proves neither a refusal nor a delivery (a timeout after a possible send, an unfamiliar answer) | no repeat and no other channel, so this delivery does not wake the agent twice; `degraded` `delivery_unknown` |
 | does not fit | even the minimal form of the event does not fit any channel's limit | the full event goes to the journal |
-| addressee changed | the agent process is not the one preflight saw, found before the send, between its steps or after a one-step call | the current event is "unknown": its text may have reached another process; no repeat and no other channel. Later events go to the journal until a takeover (see [Lifecycle](#lifecycle-cursor-restarts-issue-close)) |
+| addressee changed | the agent process is not the one preflight saw, found before the send, between its steps or after a one-step call | the current event is "unknown": its text may have reached another process; no repeat and no other channel. Later events go to the journal until the next working start of a new preflight result takes the monitor over (see [Lifecycle](#lifecycle-cursor-restarts-issue-close)) |
 | addressee ended | Zavod reports the agent is no longer there | the monitor stops with `addressee_gone` |
 
 "Queued" and "input written" do not prove that the agent took a turn: the
@@ -477,9 +483,12 @@ exclusion file. No event is lost.
   even the short receipt does not fit the channel's limit, or when the
   channel fails or the budget runs out; the stop line is then only in the
   journal. A stop on lost access and `addressee_gone` are only in the journal.
-- After "addressee changed" a new preflight of the same token, run by the agent
-  that goes on with the work, takes the monitor over; the old runner ends with
-  a journal line.
+- After "addressee changed" the agent that goes on with the work may run the
+  preflight of the same token again while the old runner lives. The next
+  working start of that new result takes the monitor over: the old runner
+  finishes the outcomes it started, releases the lock and ends with a journal
+  line. If the old runner does not release the lock within 30 s, the start
+  answers `already_running` and the old runner goes on into the journal.
 
 ## Server endpoints
 
