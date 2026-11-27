@@ -270,9 +270,6 @@ API of a session by its id; it does not need the agent process to be alive,
 and a closed or interrupted Codex thread still takes the message into its
 queue.
 
-Zavod is named here only by its name, variables and CLI; its letter to the
-agent's own address carries the event.
-
 ### Environments without a channel
 
 These environments are recognised, but they cannot wake an agent from outside.
