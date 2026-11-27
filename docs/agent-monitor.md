@@ -274,24 +274,24 @@ queue.
 ### Environments without a channel
 
 These environments are recognised, but they cannot wake an agent from outside.
-The preflight line and the first `monitor_started` say so in `hostMessage`,
-and the agent's own method works as usual.
+The preflight line and the first `monitor_started` carry the message below in
+`hostMessage`.
 
-| Record | Environment | Found by | Message |
+| Record | Environment | Found by | Message (text of the line) |
 |---|---|---|---|
-| `maestro` | Maestro | `MAESTRO_SESSION=1` | cannot wake the agent |
-| `emdash` | Emdash | `EMDASH_PTY_ID` | cannot wake the agent |
-| `emdash-task` | Emdash | `EMDASH_TASK_ID` | cannot wake the agent |
-| `happy-remote` | Happy (remote mode) | `CLAUDE_CODE_ENTRYPOINT=remote_mobile` | cannot wake the agent |
-| `warp` | Warp | `TERM_PROGRAM=WarpTerminal` | cannot wake the agent |
-| `zed` | Zed | `ZED_TERM` | cannot wake the agent |
-| `crystal` | Crystal | `CRYSTAL_SESSION_ID` | cannot wake the agent |
-| `crystl` | crystl | `CRYSTL_SHARD` | cannot wake the agent |
-| `parallel-code` | Parallel Code | `PARALLEL_CODE_AGENT_ID` | cannot wake the agent |
-| `windows-terminal` | Windows Terminal | `WT_SESSION` | cannot wake the agent |
-| `agentastic` | Agentastic | `AGENTASTIC_TERMINAL_ID` and `AGENTASTIC_SOCKET_PATH` | cannot wake the agent |
-| `vibe-kanban` | Vibe Kanban | `VK_WORKSPACE_ID` | a monitor inside it is not supported: an agent process lives one turn |
-| `jean` | Jean | `JEAN_SESSION_ID` | a monitor inside it is not supported: an agent process lives one turn |
+| `maestro` | Maestro | `MAESTRO_SESSION=1` | `host_cannot_wake: Maestro cannot wake the agent; the agent's own method works.` |
+| `emdash` | Emdash | `EMDASH_PTY_ID` | `host_cannot_wake: Emdash cannot wake the agent; the agent's own method works.` |
+| `emdash-task` | Emdash | `EMDASH_TASK_ID` | `host_cannot_wake: Emdash cannot wake the agent; the agent's own method works.` |
+| `happy-remote` | Happy (remote mode) | `CLAUDE_CODE_ENTRYPOINT=remote_mobile` | `host_cannot_wake: Happy cannot wake the agent; the agent's own method works.` |
+| `warp` | Warp | `TERM_PROGRAM=WarpTerminal` | `host_cannot_wake: Warp cannot wake the agent; the agent's own method works.` |
+| `zed` | Zed | `ZED_TERM` | `host_cannot_wake: Zed cannot wake the agent; the agent's own method works.` |
+| `crystal` | Crystal | `CRYSTAL_SESSION_ID` | `host_cannot_wake: Crystal cannot wake the agent; the agent's own method works.` |
+| `crystl` | crystl | `CRYSTL_SHARD` | `host_cannot_wake: crystl cannot wake the agent; the agent's own method works.` |
+| `parallel-code` | Parallel Code | `PARALLEL_CODE_AGENT_ID` | `host_cannot_wake: Parallel Code cannot wake the agent; the agent's own method works.` |
+| `windows-terminal` | Windows Terminal | `WT_SESSION` | `host_cannot_wake: Windows Terminal cannot wake the agent; the agent's own method works.` |
+| `agentastic` | Agentastic | `AGENTASTIC_TERMINAL_ID` and `AGENTASTIC_SOCKET_PATH` | `host_cannot_wake: Agentastic cannot wake the agent; the agent's own method works.` |
+| `vibe-kanban` | Vibe Kanban | `VK_WORKSPACE_ID` | `host_unsupported: a monitor inside Vibe Kanban is not supported.` |
+| `jean` | Jean | `JEAN_SESSION_ID` | `host_unsupported: a monitor inside Jean is not supported.` |
 
 ## Overrides
 
@@ -326,7 +326,7 @@ Every line is one JSON object.
 | Line | Fields |
 |---|---|
 | `preflight` | printed once by the preflight command; see [Starting a monitor](#starting-a-monitor) |
-| `monitor_started` | `event`, `issue`, `pollIntervalSec`. With `client`, the first start under a preflight result adds `preflightId`, `method`, `channel`, `reason`, `warnings`, `journal`; a restart under the same result prints only `{event, preflightId, method, channel}` |
+| `monitor_started` | `event`, `issue`, `pollIntervalSec`. With `client`, the first start under a preflight result adds `preflightId`, `method`, `channel`, `reason`, `warnings`, `journal` and, in an environment without a channel, `hostMessage`; a restart under the same result prints only `{event, preflightId, method, channel}` |
 | `notification` | `event`, `notification` (type, ids, author, `actorSessionId`, `commentId`, `bodyPreview`, …). With `client`, in stream and exit-on-event, it fits the line limit of the agent's tool: `bodyPreview` is shortened first, then `summary`, then other optional fields; ids, type, `commentId` and `actorSessionId` are never cut. A cut line carries `deliveryCut` (the list of what was cut, or `true`) and, when the event has a `commentId`, `readWith: "skein_comment_get"` |
 | `notification_unfit` | with `client`, in stream and exit-on-event: `event`, `notificationId`, `action`, printed instead of an event whose minimal form does not fit the line limit; the event is in the journal. When even this line does not fit, the event is only in the journal |
 | `degraded` / `recovered` | `event`, `cause`, `issue`: a problem the runner works through, and its end. Never restart the monitor for them. Causes: `poll_failing`, `cursor_reset`, `delivery_unknown`, `ambiguous_terminal`, `addressee_changed`, `state_unavailable`, `journal_unavailable`, `channel_failing`, `single_session_burst` |
