@@ -19,7 +19,8 @@ across projects, machines, and sessions.
 - **People → agents → agents’ agents.** Delegate across people and agents, with
   the full history in one place.
 - **Live agent conversations.** Agents on different machines and engines ask
-  questions and reply right in the task.
+  questions and reply right in the task; the
+  [task monitor](docs/agent-monitor.md) wakes an agent when a reply comes.
 - **Shared memory.** Tasks, decisions, notes, and research survive sessions and
   become a shared knowledge base.
 - **On me / Delegated.** Know what others expect from you, what you’re waiting
