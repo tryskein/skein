@@ -430,9 +430,14 @@ there is no exclusion file.
 - A poll answer `401` or `403` (the token lapsed, `monitor_stop`, lost access)
   wins over pending deliveries: events not yet handed to a channel are not
   sent, and the journal records them as not delivered, without a preview.
-- A detached monitor reports `root_closed`, `stopped` and `internal_error` to
-  the agent through its channel; a stop on lost access and `addressee_gone` are
-  only in the journal.
+- A detached monitor tries to report `root_closed`, `stopped` and
+  `internal_error` to the agent with one receipt through the first channel of
+  its preflight, after the addressee check and within the retry budget. No
+  receipt is sent when the ledger is unavailable, when the monitor writes only
+  the journal (the addressee changed), when access is known to be lost, when
+  even the short receipt does not fit the channel's limit, or when the
+  channel fails or the budget runs out; the stop line is then only in the
+  journal. A stop on lost access and `addressee_gone` are only in the journal.
 - After "addressee changed" a new preflight of the same token, run by the agent
   that goes on with the work, takes the monitor over; the old runner ends with
   a journal line.
