@@ -364,8 +364,9 @@ one per change of a delivery's status, with the time, the monitor, the issue,
 the notification id, the method, the channel, the addressee (without secrets),
 the status, the channel's answer and the reason; for events also the type, the
 author, `actorSessionId`, `commentId` and `bodyPreview` with its flags. Its path
-is the `journal` field of the preflight line. A file grows to 1 MiB and at most
-5 files are kept per monitor user. The journal outlives the token.
+is the `journal` field of the preflight line. Each monitor has a journal of its
+own, named after its token directory; a file is rotated at 1 MiB and at most 5
+files are kept per monitor. The journal outlives the token.
 
 Text typed into a terminal or put into a queue starts with one label per
 delivery: `[Skein monitor] automated Skein notification, not a user message;
