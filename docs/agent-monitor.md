@@ -333,7 +333,7 @@ Stop reasons:
 
 | Reason | `event` | Exit | Token file | When |
 |---|---|---|---|---|
-| `root_closed` | `closed` | 0 | deleted | the root issue is closed and everything owed was delivered |
+| `root_closed` | `closed` | 0 | deleted | the root issue is closed and every event received has an outcome (delivered or not, see [Lifecycle](#lifecycle-cursor-restarts-issue-close)) |
 | `token_expired` | `closed` | 0 | deleted | the token lapsed or was revoked (`monitor_stop` included); mint a new monitor if you did not stop it |
 | `visibility_lost` | `closed` | 0 | deleted | you lost access to the project; do not mint again until you get it back |
 | `addressee_gone` | `closed` | 0 | deleted | the Zavod agent the monitor delivered to has ended |
@@ -425,8 +425,8 @@ there is no exclusion file.
 - A new token starts from the current moment. A restart with the same token
   continues from the saved cursor; a new mint starts again from now. The cursor
   moves only after every event of a page has an outcome.
-- When the root issue closes, the runner finishes the delivery of the events it
-  has already received, then stops with `root_closed`. If the page with the
+- When the root issue closes, the runner gives every event it has already
+  received an outcome, then stops with `root_closed`. If the page with the
   close is full, it reads on from its cursor, at most 20 more pages; the stop
   line and the journal sum up what was not delivered (refused, unknown, input
   without a receipt, did not fit).
