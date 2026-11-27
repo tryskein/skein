@@ -150,8 +150,11 @@ order:
 5. a host that sets a variable for the agent's process, first match: Zavod,
    Paseo, Agent Deck, Agent Orchestrator, T3 Code, Sculptor, Conductor;
 6. a terminal environment: Orca, Herdr, Paradev, cmux. Skipped when the runner
-   runs in a tmux or Zellij pane; two of them at once are ambiguous (nothing is
-   sent, `degraded` `ambiguous_terminal`, until an override picks one);
+   runs in a tmux or Zellij pane. Two of them at once are ambiguous: no
+   terminal environment and no blind channel is used until
+   `SKEIN_MONITOR_CHANNEL` names one, and preflight warns `ambiguous_terminal`
+   with their variables. The agent's own methods and the hosts of step 5 are
+   still used, and without them the journal;
 7. a blind channel, under the three conditions below;
 8. the journal.
 
