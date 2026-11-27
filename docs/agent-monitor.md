@@ -469,8 +469,9 @@ exclusion file. No event is lost.
 - A new token has no saved cursor, so its first poll is a live start: the
   server anchors the cursor at the time of that poll, and events before it
   (also those between the mint and the first poll) are not delivered. A
-  restart with the same token continues from the saved cursor; a new mint
-  starts live again. The cursor
+  restart with the same token continues from the saved cursor; a new mint,
+  and a token whose saved cursor is lost, unreadable or reset, start live
+  again. The cursor
   moves only after every event of a page has an outcome.
 - When the root issue closes, the runner gives every event it has already
   received an outcome, then stops with `root_closed`. Without `client` it stops
