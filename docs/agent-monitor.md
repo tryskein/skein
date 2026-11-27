@@ -100,7 +100,13 @@ With `client`:
 1. Run `prepare`. It checks the Python version, creates the private token
    directory, writes the starter there as `starter.py` and prints a short
    readiness mark. Write the token only after that mark. A failure prints a
-   `prepare_failed` line with the reason, and nothing is written.
+   `prepare_failed` line with the reason and an action, and no starter is
+   left. A Python version below the minimum is refused before anything is
+   created. A refusal after the token directory was created (it is not
+   private, the path to it can be replaced by another account on Windows, no
+   file can be made in it, or the starter could not be written) leaves that
+   directory behind; `prepare` of the same response then answers
+   `token_dir_exists`, so mint a new monitor.
 2. Write the token to `tokenFilePath`.
 3. Run the `preflight` command. It prints one line
    `{"event":"preflight", "preflightId", "client", "method", "channel",
