@@ -356,8 +356,22 @@ The starter's own refusals use the same reasons and never touch any file:
 | Python below the minimum | `config_invalid` | `closed` | 1 | install a supported Python and run the same command |
 | a signal during the download | `stopped` | `paused` | 0 | run the same command |
 
-The loader gives `runner_mismatch` the same way when the runner it downloads
-is of another build.
+The loader, which downloads the runner with the token, has stops of its own.
+Unlike the starter it can touch the token file. With `client` it does so only
+while holding the monitor's one-runner lock; when a live runner of the token
+holds that lock, the loader prints its reason and touches nothing, and the
+live runner ends the monitor on its own poll.
+
+| Download of the runner | Reason | `event` | Exit | Token file |
+|---|---|---|---|---|
+| the runner's SHA-256 is not `SKEIN_RUNNER_SHA256` (another server build) | `runner_mismatch` | `closed` | 1 | deleted |
+| `401` | `token_expired` | `closed` | 0 | deleted |
+| `403`, with `client` | `visibility_lost` | `closed` | 0 | deleted |
+| `403` without `client`; a network failure, a timeout or another status | `server_unreachable` | `paused` | 1 | kept, with the state; run the same command later |
+
+With `client`, before the files go on `token_expired` or `visibility_lost`,
+the events the state still holds get "not delivered: access lost" in the
+journal.
 
 The **journal** is a private file of JSON lines: one per lifecycle event and
 one per change of a delivery's status, with the time, the monitor, the issue,
