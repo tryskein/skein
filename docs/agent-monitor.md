@@ -344,7 +344,9 @@ Stop reasons:
 | `token_expired` | `closed` | 0 | deleted | the token lapsed or was revoked (`monitor_stop` included); mint a new monitor if you did not stop it |
 | `visibility_lost` | `closed` | 0 | deleted | you lost access to the project; do not mint again until you get it back |
 | `addressee_gone` | `closed` | 0 | deleted | the Zavod agent the monitor delivered to has ended |
-| `token_file_missing` | `closed` | 1 | stays missing; empty one deleted | the token file is missing, empty or unreadable |
+| `token_file_missing` | `closed` | 1 | missing: stays missing, the state next to it is deleted | the token file does not exist |
+| `token_file_missing` | `closed` | 1 | deleted | the token file is empty |
+| `token_file_missing` | `closed` | 1 | not touched | the token file cannot be read, is not a regular file or is not UTF-8 |
 | `token_file_insecure` | `closed` | 1 | deleted when it is yours | other users can read the token file or its directory |
 | `misconfigured` | `closed` | 1 | deleted when its path is known | the start command is broken |
 | `config_invalid` | `closed` | 1 | kept | with `client`: an override, a directory, the platform or the Python version is wrong, or the preflight result is missing or does not match; fix it and run preflight again, do not mint |
