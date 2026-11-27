@@ -383,7 +383,7 @@ Enter, change the envelope of the channel or become a command-line flag.
 | input written | the text reached the agent's input or session API; no turn is confirmed | done |
 | input without a receipt | the channel reports no errors (kitty) | counted apart |
 | turn started | the channel confirmed a turn | done |
-| unknown | the answer proves neither a refusal nor a delivery (a timeout after a possible send, an unfamiliar answer) | no repeat and no other channel, so the agent is never woken twice; `degraded` `delivery_unknown` |
+| unknown | the answer proves neither a refusal nor a delivery (a timeout after a possible send, an unfamiliar answer) | no repeat and no other channel, so this delivery does not wake the agent twice; `degraded` `delivery_unknown` |
 | does not fit | even the minimal form of the event does not fit any channel's limit | the full event goes to the journal |
 | addressee changed | the agent process is not the one preflight saw | not sent; later events go to the journal until a new preflight takes the monitor over |
 | addressee ended | Zavod reports the agent is no longer there | the monitor stops with `addressee_gone` |
@@ -391,9 +391,12 @@ Enter, change the envelope of the channel or become a command-line flag.
 "Queued" and "input written" do not prove that the agent took a turn: the
 journal records them as such.
 
-All monitors of one addressee on the machine share one delivery ledger: at most
+The outcomes above are those of external delivery, the `detached` method. Its
+monitors of one addressee on the machine share one delivery ledger: at most
 one delivery per 10 s per addressee (events of that window are joined into one
-batch), so two monitors of one agent do not wake it twice for one event.
+batch), so two detached monitors of one agent do not wake it twice for one
+event. Stream and exit-on-event print to stdout and do not use the ledger: two
+such monitors of one agent can each wake it with the same event.
 
 ## Your own echo
 
