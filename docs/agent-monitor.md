@@ -457,8 +457,11 @@ exclusion file. No event is lost.
 
 ## Lifecycle: cursor, restarts, issue close
 
-- A new token starts from the current moment. A restart with the same token
-  continues from the saved cursor; a new mint starts again from now. The cursor
+- A new token has no saved cursor, so its first poll is a live start: the
+  server anchors the cursor at the time of that poll, and events before it
+  (also those between the mint and the first poll) are not delivered. A
+  restart with the same token continues from the saved cursor; a new mint
+  starts live again. The cursor
   moves only after every event of a page has an outcome.
 - When the root issue closes, the runner gives every event it has already
   received an outcome, then stops with `root_closed`. If the page with the
