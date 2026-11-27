@@ -56,8 +56,9 @@ them.
 5. The runner polls, and delivers each event by the chosen method: as a line
    on its stdout, by exiting after a batch, or from a detached process through
    a delivery channel (the agent's own delivery command, a host, a terminal
-   environment, or a blind terminal channel). Every delivery and every stop is
-   written to the monitor's **journal**.
+   environment, or a blind terminal channel). With `client`, every delivery
+   and every stop is also written to the monitor's **journal**; without
+   `client` there is no journal.
 
 The monitor stops by itself when the root issue is closed, when the token
 lapses, or when the caller loses access to the project.
@@ -382,7 +383,7 @@ With `client`, before the files go on `token_expired` or `visibility_lost`,
 the events the state still holds get "not delivered: access lost" in the
 journal.
 
-The **journal** is a private file of JSON lines: one per lifecycle event and
+With `client`, the **journal** is a private file of JSON lines: one per lifecycle event and
 one per change of a delivery's status, with the time, the monitor, the issue,
 the notification id, the method, the channel, the addressee (without secrets),
 the status, the channel's answer and the reason; for events also the type, the
@@ -464,10 +465,11 @@ exclusion file. No event is lost.
   starts live again. The cursor
   moves only after every event of a page has an outcome.
 - When the root issue closes, the runner gives every event it has already
-  received an outcome, then stops with `root_closed`. If the page with the
-  close is full, it reads on from its cursor, at most 20 more pages; the stop
-  line and the journal sum up what was not delivered (refused, unknown, input
-  without a receipt, did not fit).
+  received an outcome, then stops with `root_closed`. Without `client` it stops
+  after the first page with the close. With `client`, if that page is full, it
+  reads on from its cursor, at most 20 more pages, and the stop line and the
+  journal sum up what was not delivered (refused, unknown, input without a
+  receipt, did not fit).
 - In exit-on-event the stop line of a cycle is `delivered` while there is more
   to read; `root_closed` comes only in the cycle that delivered the rest.
 - A poll answer `401` or `403` (the token lapsed, `monitor_stop`, lost access)
@@ -576,7 +578,7 @@ token file is not checked. Use `client` on Windows.
   subtree, or before its comment was deleted, can still be delivered within the
   channel's wait (at most the token's renewal window). Text already handed to
   an external queue is not taken back.
-- **Issue close.** Events past the budget of the close (the page with the close
+- **Issue close** (with `client`). Events past the budget of the close (the page with the close
   and 20 more) and events skipped by `cursor_reset` get only a summary line in
   the journal. A deferred tail that the ledger directory could not take is lost
   together with that summary line.
