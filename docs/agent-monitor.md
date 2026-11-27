@@ -493,10 +493,13 @@ exclusion file. No event is lost.
 | `GET /agent/v1/monitor-script` | the monitor token in the `X-Skein-Api-Key` header | the runner with its registry. Its SHA-256 equals `SKEIN_RUNNER_SHA256` |
 | `GET /agent/v1/notifications/poll` | the monitor token | the events the runner delivers |
 
-After the server is upgraded, start commands of the previous build fail with
-`runner_mismatch`: mint a new monitor. A monitor started by a bootstrap of the
-earlier format (the whole loader inside the command) is not supported after
-that upgrade; the session starts it again with a new call of the tool.
+A running runner does not download its body again. Each start (a restart, a new exit-on-event cycle) downloads the
+loader and the runner again; when their bytes differ from the digests in the
+start command, the start stops with `runner_mismatch`, and only then is a new
+mint needed (it starts live, see
+[Lifecycle](#lifecycle-cursor-restarts-issue-close)). A monitor started by a
+bootstrap of the earlier format (the whole loader inside the command) is not
+supported by this contract: start it again with a new call of the tool.
 
 ## Windows
 
@@ -597,8 +600,6 @@ token file is not checked. Use `client` on Windows.
 - **Trust in `starter.py`** rests on the token directory staying private
   between `prepare` and the start. If a user or an administrator changes its
   rights in between, only the loader notices it, after the starter has run.
-- **Upgrades.** Running monitors are not kept across a server upgrade; mint
-  new ones.
 
 ## Not covered
 
