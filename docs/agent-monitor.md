@@ -420,6 +420,14 @@ skein_notifications or skein_comment_get.`, with no preview.
 "Queued" and "input written" do not prove that the agent took a turn: the
 journal records them as such.
 
+`hermes chat --resume` holds its caller until the agent's turn ends and prints
+no receipt before that. The runner waits for it as long as the channel's
+record says (15 s): a call that ended with the `session_id:` line on stderr is
+"queued"; a call still running then is "unknown" and is left to run on its
+own. Its process tree is killed at most 30 s after that wait, and when the
+monitor stops; a turn the gateway already accepted goes on. While such a call
+runs, the next delivery through the channel is refused before sending.
+
 The outcomes above are those of external delivery, the `detached` method. Its
 monitors of one addressee on the machine share one delivery ledger: at most
 one delivery per 10 s per addressee (events of that window are joined into one
