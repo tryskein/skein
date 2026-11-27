@@ -74,7 +74,7 @@ lapses, or when the caller loses access to the project.
 | `eventTypes` | `comment.created` or types that start with `issue.`; default `comment.created` and `issue.closed` |
 | `client` | the id of the agent's record (lowercase latin letters, digits, `-`, up to 64 characters). Omit it for Claude Code. An id of a valid form that the registry does not know gets the general record, and the response warns with the full list of ids. A value of another form is a `validation_error`: nothing is subscribed or minted |
 | `platform` | `posix` (default) or `windows`; only with `client` |
-| `tokenDir` | required with `platform=windows`: an absolute private directory with a drive letter, such as `%LOCALAPPDATA%`. UNC paths, `..`, control characters and relative paths are refused; spaces, Unicode and apostrophes are fine |
+| `tokenDir` | required with `platform=windows`, refused otherwise: an absolute private directory with a drive letter, e.g. `C:\Users\me\AppData\Local`. Pass the path itself, not the text `%LOCALAPPDATA%`; print it with `echo "$LOCALAPPDATA"` in Git Bash or `$env:LOCALAPPDATA` in PowerShell (the shell of the agent's record). Relative and UNC paths, `..`, control characters, `<>"\|?*:` after the drive and a part ending with a dot or a space are refused; spaces, Unicode and apostrophes are fine |
 
 The response always carries `monitorId`, `issueId`, `subtree`, `eventTypes`,
 `watching`, `token`, `tokenFilePath`, `prepare`, `tokenInstruction` and
