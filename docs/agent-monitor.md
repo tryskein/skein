@@ -504,10 +504,13 @@ Call the tool with `client`, `platform="windows"` and `tokenDir`. Then:
   table).
 - The token, `starter.py`, the state, the ledger, the journal and the message
   files are kept in private directories: inheritance from the parent is off,
-  and only the current user, SYSTEM and administrators are allowed. Before the
-  token is written, `prepare` checks the whole path to the token directory: no
-  reparse points, and no other account can delete, rename or change the rights
-  or the owner of any part of it. The loader and the runner check privacy again
+  allow entries name only the current user, SYSTEM and administrators (a
+  Creator Owner entry only as inherit-only), and the owner is the current user,
+  SYSTEM, administrators or TrustedInstaller. Before the token is written,
+  `prepare` checks the whole path to the token directory: no reparse points,
+  every part owned by one of those accounts, and no account other than the
+  current user, SYSTEM, administrators and TrustedInstaller can delete, rename
+  or change the rights or the owner of any part of it. The loader and the runner check privacy again
   before they read the token.
 - Python 3.12.4 or later is needed on Windows with `client`; on Linux and macOS
   Python 3.6 or later.
