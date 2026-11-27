@@ -411,7 +411,7 @@ skein_notifications or skein_comment_get.`, with no preview.
 | turn started | the channel confirmed a turn | done |
 | unknown | the answer proves neither a refusal nor a delivery (a timeout after a possible send, an unfamiliar answer) | no repeat and no other channel, so this delivery does not wake the agent twice; `degraded` `delivery_unknown` |
 | does not fit | even the minimal form of the event does not fit any channel's limit | the full event goes to the journal |
-| addressee changed | the agent process is not the one preflight saw | not sent; later events go to the journal until a new preflight takes the monitor over |
+| addressee changed | the agent process is not the one preflight saw, found before the send, between its steps or after a one-step call | the current event is "unknown": its text may have reached another process; no repeat and no other channel. Later events go to the journal until a takeover (see [Lifecycle](#lifecycle-cursor-restarts-issue-close)) |
 | addressee ended | Zavod reports the agent is no longer there | the monitor stops with `addressee_gone` |
 
 "Queued" and "input written" do not prove that the agent took a turn: the
