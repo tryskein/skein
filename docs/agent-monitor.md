@@ -392,7 +392,7 @@ is the `journal` field of the preflight line. Each monitor has a journal of its
 own, named after its token directory; a file is rotated at 1 MiB and at most 5
 files are kept per monitor. The journal outlives the token.
 
-If startup reports that it cannot create a directory under `skein-monitor`,
+If startup reports that it cannot create a monitor directory,
 check the parent named in `action`. Set `XDG_STATE_HOME` on POSIX or
 `LOCALAPPDATA` on Windows to a writable absolute directory, then use that
 same value for preflight and the working command. The token is kept.
