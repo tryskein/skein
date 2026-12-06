@@ -165,7 +165,34 @@ echo "▶ playwright (group e2e)"
 # Detached + `docker logs` instead of `run --rm -T`: compose run drops the
 # stdout of a command that outlives the attach (see integration-test.sh).
 RUNNER_ARGS=(node scripts/browser-test.mjs e2e)
-if [ "${#PASSTHROUGH[@]}" -gt 0 ]; then RUNNER_ARGS+=(-- "${PASSTHROUGH[@]}"); fi
+# Playwright workers. Left to itself Playwright counts the cores of the
+# machine, not the CPU limit of the runner container, and starts that many
+# browsers inside it: they starve each other, scenarios time out on their
+# preconditions and the runner is OOM-killed. So the number of workers is the
+# `cpus` of e2e-runner in docker-compose.e2e.yml, the one place both come
+# from (whole CPUs, at least one). A --workers / -j of the caller after `--`
+# replaces it.
+CALLER_WORKERS=""
+for arg in ${PASSTHROUGH[@]+"${PASSTHROUGH[@]}"}; do
+  case "$arg" in
+    --workers|--workers=*|-j|-j*) CALLER_WORKERS=1 ;;
+  esac
+done
+WORKER_ARGS=()
+if [ -z "$CALLER_WORKERS" ]; then
+  RUNNER_CPUS="$("${COMPOSE[@]}" --profile runner config e2e-runner | sed -n 's/^    cpus: \([0-9][0-9.]*\)$/\1/p')"
+  if [ -z "$RUNNER_CPUS" ]; then
+    echo "✗ e2e-runner in docker-compose.e2e.yml has no cpus limit — the number of Playwright workers comes from it"
+    exit 1
+  fi
+  WORKERS="${RUNNER_CPUS%%.*}"
+  if [ -z "$WORKERS" ] || [ "$WORKERS" -lt 1 ]; then WORKERS=1; fi
+  WORKER_ARGS=(--workers="$WORKERS")
+  echo "  workers: $WORKERS (cpus of e2e-runner: $RUNNER_CPUS)"
+fi
+if [ "${#WORKER_ARGS[@]}" -gt 0 ] || [ "${#PASSTHROUGH[@]}" -gt 0 ]; then
+  RUNNER_ARGS+=(-- ${WORKER_ARGS[@]+"${WORKER_ARGS[@]}"} ${PASSTHROUGH[@]+"${PASSTHROUGH[@]}"})
+fi
 # The runner writes reports/ and traces into the bind-mounted frontend tree.
 # As the image's root it would leave root-owned files there that the caller
 # can neither remove nor overwrite (the next red run could not even write its

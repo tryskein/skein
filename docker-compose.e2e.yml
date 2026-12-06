@@ -194,6 +194,7 @@ services:
   # from the image (its version equals @playwright/test in package.json —
   # test-groups-guard / the harness check that).
   e2e-runner:
+    # scripts/e2e-test.sh gives Playwright this many workers (whole CPUs).
     cpus: 2
     mem_limit: 3g
     # Chromium of every Playwright worker forks renderer, GPU and zygote
