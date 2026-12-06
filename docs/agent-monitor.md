@@ -504,6 +504,16 @@ exclusion file. No event is lost.
 | `GET /agent/v1/monitor-script` | the monitor token in the `X-Skein-Api-Key` header | the runner with its registry. Its SHA-256 equals `SKEIN_RUNNER_SHA256` |
 | `GET /agent/v1/notifications/poll` | the monitor token | the events the runner delivers |
 
+skein-api serves these routes on its MCP listener (port 5104 by default), the
+same one that serves `/mcp`; the public entry point routes `/agent/v1` there,
+so the runner reaches them at the public address of the installation. They
+answer only `GET`; other methods are refused. An API key is not accepted in
+place of the monitor token. While an installation is being updated the routes
+can briefly answer `404` or refuse connections: a running runner retries with
+the same cursor, and a start in that window ends with `server_unreachable`
+(run the same command again afterwards); see
+[DEPLOYMENT-NOTES.md](../DEPLOYMENT-NOTES.md) section 6.
+
 A running runner does not download its body again. Each start (a restart, a new exit-on-event cycle) downloads the
 loader and the runner again; when their bytes differ from the digests in the
 start command, the start stops with `runner_mismatch`, and only then is a new

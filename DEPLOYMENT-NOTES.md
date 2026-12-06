@@ -825,9 +825,8 @@ installation must not be reachable by API key from outside, do not route the
 port (or restrict the route there).
 
 **Why.** On the public port skein-api accepts any valid API key of any active
-user of the installation, internal and external users alike: the check that
-refuses keys of internal users on the external surface of `/mcp` does not apply
-there. The network boundary is the deployment's job, as for the operator port
+user of the installation, internal and external users alike, as `/mcp` does
+(section 6). The network boundary is the deployment's job, as for the operator port
 (3.4) — only here the port is meant to be routed. The port serves nothing but
 `/api/v1`: no `/ui/v1`, `/mcp`, `/agent/v1`, `/metrics` or health routes. The
 public API sends no CORS headers; browsers on other origins cannot call it.
@@ -999,3 +998,99 @@ in [INSTALL.md](INSTALL.md), section 8, point 6 (Backups and Restore). Then
 pull and start the new image. If the upgrade goes wrong, restore that copy
 with the store stopped and start the v2.4.1 image on the restored volume;
 do not start v2.4.1 on the volume v2.5.0 has used.
+
+---
+
+## 6. The release that gives skein-api its MCP listener
+
+From this release skein-api serves `/mcp`, `/agent/v1` (the task monitors) and
+the OAuth protected-resource documents on a listener of its own,
+`SKEIN_MCP_PORT` (5104 by default; the variable is described in
+`projects/skein-api/docs/env-reference.md`). skein-web no longer forwards these
+paths: the nginx of skein-frontend sends them to `skein-api:5104`, and the
+Kubernetes examples route them there directly. The public addresses do not
+change; agents' MCP configurations and monitor commands keep working.
+
+### 6.1 One set, in one order, with a short window
+
+**Required:** update the whole set together — the skein-api image, the
+skein-frontend and skein-web images, and wherever your own routing names
+these paths (port 5104 of the skein-api container and Service, the routes of
+your Ingress, Gateway or reverse proxy). Apply it in this order:
+
+1. skein-api of this release; wait until every replica is ready (ready means
+   the MCP listener holds its port);
+2. the routes that send `/mcp`, `/agent/v1` and
+   `/.well-known/oauth-protected-resource` to port 5104 of skein-api;
+3. skein-frontend and skein-web of this release.
+
+**Why.** The old skein-web forwarded these paths to the main port of
+skein-api, which this release no longer serves them on; the new skein-web
+does not forward them at all. Between the first change of the set and the
+last one, new MCP requests and monitor polls can land on a proxy without the
+route, on an old pod without port 5104, or on a new pod without the old
+route, and fail. The window is accepted; the order keeps it short. The nginx
+of skein-frontend resolves `skein-api` at start and does not start while the
+name does not resolve, so in Compose it waits for skein-api
+(`depends_on`); in Kubernetes the Service `skein-api` must exist before the
+new frontend pods start. In Compose the whole set is one `docker compose …
+pull` and `up -d`, and the window is the time the containers take to be
+recreated. MCP streams that are open when a pod restarts are cut, as in any
+rollout; clients reconnect.
+
+**Rollback:** roll back the whole set, never a part of it. Only "all old"
+and "all new" work: any mix keeps MCP and the monitors broken until the set
+is aligned again. The routes go back to skein-web together with the images.
+
+**How to check, after the rollout and after a rollback:** the MCP check and
+the task-monitor check of `INSTALL.md` section 7 (points 6 and 7), at the
+public address agents use.
+
+### 6.2 Task monitors during the window
+
+- **A running monitor survives the window.** The runner deletes its token only
+  on 401 and 403; a 404, a 5xx or a network error is retried with the same
+  cursor. This holds while the token is still valid under both of its
+  lifetimes: the sliding renewal window (`SKEIN_MONITOR_TOKEN_IDLE_TTL`, 6
+  hours by default) and the absolute limit of 12 hours after the mint. If
+  either ran out during the window, the first poll afterwards gets the usual
+  401 and the runner deletes the token, as on any expiry; mint a new monitor.
+- **A monitor started inside the window** does not get its loader or runner
+  and ends the start with `server_unreachable` in state `paused`. Run the same
+  command again after the window. No new mint is needed while the token is
+  valid under both lifetimes; otherwise the start ends with the usual 401 and
+  a new mint is needed.
+
+### 6.3 No host check on the MCP listener; the SDK's loopback guard
+
+**Required:** decide which host names reach `/mcp` and `/agent/v1` at the
+edge (TLS proxy, Ingress, Gateway). If your own reverse proxy talks to
+skein-api over a loopback address, do not pass it a public `Host`.
+
+**Why.** skein-web checked the host name of every request, these paths
+included, against `SKEIN_ALLOWED_HOSTS`. skein-api checks no host name on the
+MCP listener: every request there authenticates with its own credential (an
+API key on `/mcp`, a monitor token on `/agent/v1`), and keys of internal and
+external owners are admitted alike, subject to the usual checks of the key.
+`SKEIN_ALLOWED_HOSTS` now covers only the paths skein-web serves; a
+programmatic client that sends another host name through a route that reaches
+the listener is no longer refused for that. The MCP library keeps one guard
+of its own against DNS rebinding: when the connection arrives on a loopback
+address and the `Host` is neither `localhost` nor a loopback address, it
+answers 403. The bundled routes never hit it (nginx and the Kubernetes
+examples reach skein-api over the container network); a reverse proxy of your
+own on the same host that connects to `127.0.0.1:5104` and passes the public
+host name does.
+
+**How to do it:** point such a proxy at an address that is not loopback (the
+container's address on the compose network), or let it send `Host: localhost`
+to skein-api.
+
+### 6.4 A read-only root file system for skein-frontend
+
+**Required:** if skein-frontend runs with a read-only root file system, `/tmp`
+must stay writable.
+
+**Why.** At start the image writes the nginx upstream of the MCP listener to
+`/tmp/skein-nginx/mcp-upstream.conf`; without it nginx does not start. The
+Kubernetes example already mounts `/tmp` as a writable volume.

@@ -43,9 +43,9 @@ What gets installed:
 
 | Part | Image / source | Role |
 |---|---|---|
-| skein-frontend | `ghcr.io/tryskein/skein-frontend` | nginx + web UI; **the only public entry point** |
-| skein-web | `ghcr.io/tryskein/skein-web` | sessions, login, live updates, proxy to skein-api |
-| skein-api | `ghcr.io/tryskein/skein-api` | business logic, REST, MCP; applies database migrations on start |
+| skein-frontend | `ghcr.io/tryskein/skein-frontend` | nginx + web UI; **the only public entry point**; forwards the web UI's API to skein-web and MCP and the agent paths to skein-api |
+| skein-web | `ghcr.io/tryskein/skein-web` | sessions, login, live updates, proxy of the web UI's API to skein-api |
+| skein-api | `ghcr.io/tryskein/skein-api` | business logic, REST, MCP and the agent API (on its MCP listener, port 5104, not published); applies database migrations on start |
 | PostgreSQL 18 | stock `pgvector/pgvector:pg18` image; the compose file creates the `pg_trgm` and `vector` extensions on the first start | all data |
 | Redis-compatible store (Valkey) | stock image | sessions and cookie-encryption keys |
 | NATS | stock image | live-update bus |
@@ -154,7 +154,17 @@ directory names: the Cilium variant reuses the application manifests from
    must not be reachable, remove its Ingress (or its listener and route) and
    set `SKEIN_PUBLIC_API_ENABLED: "false"` in the ConfigMap.
    Keep the TLS Secret in the application's namespace. Use only one variant.
-5. The three application Deployments start with `replicas: 2`. All skein-web
+5. **The MCP port.** `/mcp`, `/agent/v1` and the OAuth protected-resource
+   documents are served by skein-api on its MCP listener, 5104 in every
+   example file. Keep 5104. If you must use another port, change the same
+   value in every one of these places, or MCP and the task monitors stop
+   working: `SKEIN_MCP_PORT` in `configmap.yaml`; the `mcp` containerPort and
+   the `mcp` port of the Service in `skein-api.yaml`; the targets of the
+   `skein-mcp` Ingress in `ingress.yaml` or of the first rule of the `skein`
+   HTTPRoute; and your own reverse proxy, if one forwards these paths. The
+   nginx of the skein-frontend image always forwards them to `skein-api:5104`,
+   so with another port that path answers with a refused connection.
+6. The three application Deployments start with `replicas: 2`. All skein-web
    replicas must use the same Redis store for sessions, encryption keys and the
    SignalR backplane, with `/hub` cookie affinity enabled on the chosen entry
    point (B5).
@@ -217,8 +227,7 @@ advisory lock, so one applies them and the others see nothing to do.
   Local`) the controller, and so skein-web, sees the balancer, and all visitors
   count together. Warn the person if they are exposed to brute-force (guessing)
   attacks.
-- **Host headers.** `/api`, `/mcp`, `/agent/v1`, `/oauth2`,
-  `/.well-known/oauth-protected-resource` and `/hub` go from the Ingress or
+- **Host headers.** `/api`, `/oauth2` and `/hub` go from the Ingress or
   Gateway straight to skein-web, which takes the request host from the
   `X-Forwarded-Host` of a trusted peer. The controller must therefore send the
   public host name as `Host` and `X-Forwarded-Host`, overwriting what the
@@ -230,6 +239,15 @@ advisory lock, so one applies them and the others see nothing to do.
   visitor's `X-Forwarded-Host` and `Forwarded`; with Gateway API, a
   `RequestHeaderModifier` filter on the routes to skein-web can `set`
   `X-Forwarded-Host` to the public host name and `remove` `Forwarded`.
+- **MCP and the agent paths.** `/mcp`, `/agent/v1` and
+  `/.well-known/oauth-protected-resource` go straight to skein-api's MCP port
+  (5104). skein-api authenticates every request there itself (an API key on
+  `/mcp`, a monitor token on `/agent/v1`) and checks no host name:
+  `SKEIN_ALLOWED_HOSTS` does not apply to these paths, and the host names
+  that reach them are the ones your Ingress or Gateway routes. Keep the
+  examples' streaming settings: no response buffering, and read and send
+  timeouts of 3600 s on ingress-nginx (a request timeout of 3600 s on an
+  HTTPRoute).
 - **`SKEIN_PUBLIC_API_TRUSTED_PROXIES`** is the same decision for the public
   REST API port of skein-api: the addresses the Ingress/Gateway connects to
   skein-api from (the example uses the same pod network as for skein-web; with
@@ -294,8 +312,9 @@ HTTPRoute example sets their request timeout to one hour.
 The three Deployments set `terminationGracePeriodSeconds` explicitly, with the
 arithmetic in a comment: a `preStop` sleep (so that the Ingress stops sending
 before the process stops accepting), plus the drain timeout of the service,
-plus a margin. skein-api drains for up to 25 s and then tears down NATS and its
-background workers for up to 10 s more; skein-web is an ASP.NET Core host with
+plus a margin. skein-api drains for up to 25 s, a budget that also covers
+waiting for the handlers of its MCP listener to return, and then tears down
+NATS and its background workers for up to 10 s more; skein-web is an ASP.NET Core host with
 its default 30 s shutdown timeout. The window must be longer than that sum or the
 kubelet kills the process in the middle of its own drain. Do not shorten it, and
 re-check it if a later release changes those timeouts (the release notes will say so).
@@ -306,7 +325,9 @@ clients reconnect; the window protects requests, not hour-long streams.
 
 Run section 7 with `kubectl -n <namespace> exec deploy/skein-api -- curl ...`
 for the internal checks and the public address for the rest. The Ingress or Gateway must
-send `/agent/v1` to skein-web (check 7).
+send `/mcp` and `/agent/v1` to the MCP port 5104 of the skein-api Service
+(checks 6 and 7). `kubectl -n <namespace> get endpoints skein-api` must list
+port 5104 for every Ready skein-api pod.
 
 Confirm two Ready replicas for each application Deployment. If the public REST
 API is routed, run the two `curl` checks of section 7 point 6 against its host.
@@ -458,7 +479,9 @@ One origin serves the UI, the API, live updates and `/mcp`.
   `/metrics` are not checked. If Skein has more than one public name, list
   them all, comma-separated. The exact syntax is in the skein-web reference
   (`SKEIN_ALLOWED_HOSTS`). Left unset, skein-web accepts any host name and logs
-  a warning at startup; do not leave it unset.
+  a warning at startup; do not leave it unset. It covers only the paths
+  skein-web serves: MCP and the agent paths go to skein-api, which checks no
+  host name; the host names that reach them are decided by the TLS proxy.
 
 **A2. Who terminates TLS?** — settled in section 2. It also decides
 `SKEIN_TRUSTED_PROXIES` (skein-web): the addresses whose `X-Forwarded-*` headers
@@ -1037,7 +1060,17 @@ The service names below are those of the compose file: `skein-api`, `skein-web`,
      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"install-check","version":"0"}}}'
    ```
 
-   A JSON-RPC result naming the server means MCP works. If the public REST API
+   A JSON-RPC result naming the server means MCP works. The request goes
+   through skein-frontend to the MCP listener of skein-api (port 5104 inside
+   the compose network; in Kubernetes the route of B5 sends it there). The
+   same request with `Authorization: Bearer $KEY` instead of `X-Skein-Api-Key`
+   must give the same result. A `401` means the key was not accepted; a
+   `400 invalid_request` means the request carried two different keys or one
+   header twice. A `403` from a key that works elsewhere can be the MCP
+   library's DNS-rebinding guard: your own reverse proxy reaches skein-api over
+   a loopback address (`127.0.0.1`, `::1`) while passing the public host name.
+   Point that proxy at an address that is not loopback, or let it send `Host:
+   localhost` to skein-api. If the public REST API
    is routed (A3), check it with the same key:
 
    ```bash
@@ -1051,7 +1084,9 @@ The service names below are those of the compose file: `skein-api`, `skein-web`,
    not the web UI: `curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/agent/v1/monitor-script`
    must **not** answer `200 text/html`. If it does, task monitors will not
    work on this installation; tell the person (everything else is unaffected).
-   The skein-frontend image forwards `/agent/v1` to skein-web. If your own proxy
+   The skein-frontend image forwards `/agent/v1` to the MCP listener of
+   skein-api (port 5104), not to skein-web; a working route answers `401`
+   here, because the request carries no monitor token. If your own proxy
    sends only some paths to skein-frontend, send `/agent/v1/` there too.
 8. **SSO only:** log out and in again; confirm the browser was sent to the IdP
    with an `https://<host>/api/auth/oidc-callback` redirect URI.

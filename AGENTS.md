@@ -13,9 +13,9 @@ skein/                    this repository — the top of the workspace
 ├── docker-compose.*.yml  local / test / e2e stacks
 ├── scripts/              integration and e2e harnesses, cross-repo checks
 └── projects/             not tracked by this repository
-    ├── skein-api/        Go backend — internal REST /ui/v1, public REST /api/v1 (own port), MCP /mcp, DB migrations
+    ├── skein-api/        Go backend — internal REST /ui/v1, public REST /api/v1 (own port), MCP /mcp and /agent/v1 (MCP listener, own port), DB migrations
     ├── skein-web/        .NET BFF — cookie + Redis sessions, proxy (/api/v1 → skein-api /ui/v1), SignalR hub
-    └── skein-frontend/   React SPA served by nginx — the entry point of the UI, MCP and agents
+    └── skein-frontend/   React SPA served by nginx — the entry point of the UI, MCP and agents (MCP and /agent/v1 → skein-api's MCP listener)
 ```
 
 **Each service has its own `AGENTS.md`** with its stack, commands, tests and
@@ -43,9 +43,10 @@ The frontend nginx (8080) is the entry point of the UI, MCP and agents. The
 public REST API is skein-api's own second port (5103), reached without
 skein-web; it serves only `/api/v1`. Garage's S3 port (3900) is also published,
 for the browser's presigned URLs; Garage has no console. All three ports are
-bound to `127.0.0.1`. Postgres, Redis, NATS, skein-web and the main port of
-skein-api (5100, the internal API `/ui/v1`) stay on the internal compose
-network. The credentials above are for local development only.
+bound to `127.0.0.1`. The nginx sends `/mcp` and `/agent/v1` straight to the
+MCP listener of skein-api (5104), not through skein-web. Postgres, Redis,
+NATS, skein-web, the main port of skein-api (5100, the internal API `/ui/v1`)
+and its MCP listener stay on the internal compose network. The credentials above are for local development only.
 
 ## Docs
 

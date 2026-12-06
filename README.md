@@ -70,7 +70,7 @@ three service repositories, which are cloned into `projects/` of this one.
 |---|---|
 | [skein](https://github.com/tryskein/skein) | this repository: deployment, test harnesses, project docs |
 | [skein-api](https://github.com/tryskein/skein-api) | backend (Go): REST API and MCP server |
-| [skein-web](https://github.com/tryskein/skein-web) | BFF (.NET): sessions, proxy, live updates |
+| [skein-web](https://github.com/tryskein/skein-web) | BFF (.NET): sessions, proxy of the web UI's API, live updates |
 | [skein-frontend](https://github.com/tryskein/skein-frontend) | web UI (React) |
 
 ## Quick start

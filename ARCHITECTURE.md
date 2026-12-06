@@ -9,11 +9,15 @@ tools — those live next to the code (see [Configuration](#configuration)).
 ## Principles
 
 1. **Single public edge, plus one API port.** One HTTP entry point faces the
-   outside for the web UI, MCP and agents; `skein-web` and the main port of
-   `skein-api` are not exposed publicly. The one exception is the public REST
-   API: a separate port of `skein-api`, published on a host of its own and
-   reached without `skein-web`. It serves nothing but `/api/v1`, and who may
-   reach it is decided by the deployment's ingress, not by the application.
+   outside for the web UI, MCP and agents. It sends the browser's backend
+   paths to `skein-web` and the paths of programmatic clients (MCP, the agent
+   task-monitor API, the OAuth discovery documents) to the MCP listener of
+   `skein-api`, which authenticates every such request itself. `skein-web` and
+   the main port of `skein-api` are not exposed publicly. The one exception is
+   the public REST API: a separate port of `skein-api`, published on a host of
+   its own and reached without `skein-web`. It serves nothing but `/api/v1`, and
+   who may reach it is decided by the deployment's ingress, not by the
+   application.
 2. **Few moving parts.** Two backend services (`skein-api` in Go, `skein-web` in
    .NET) and one frontend (`skein-frontend`, a React SPA served by nginx).
 3. **Stateless services.** State lives in PostgreSQL, Redis, NATS and object
@@ -27,9 +31,9 @@ tools — those live next to the code (see [Configuration](#configuration)).
 
 | Component | Role | Public? |
 |---|---|---|
-| `skein-frontend` | nginx serving the SPA bundle; the public edge in Docker Compose, routing backend paths to `skein-web` | yes (Compose) / behind the gateway (k8s) |
-| `skein-web` | BFF: browser sessions, login, SignalR hub, reverse proxy to `skein-api` | no |
-| `skein-api` | All business logic and data access: internal REST API of the web UI, public REST API, MCP server, agent task-monitor API, background workers | only its public REST API port |
+| `skein-frontend` | nginx serving the SPA bundle; the public edge in Docker Compose, routing the browser's backend paths to `skein-web` and the paths of programmatic clients to the MCP listener of `skein-api` | yes (Compose) / behind the gateway (k8s) |
+| `skein-web` | BFF: browser sessions, login, SignalR hub, reverse proxy of the browser's API to `skein-api` | no |
+| `skein-api` | All business logic and data access: internal REST API of the web UI, public REST API, MCP server, agent task-monitor API, background workers | its MCP listener (through the edge) and its public REST API port |
 | PostgreSQL | System of record, including the event log / outbox, full-text and vector search | no |
 | Redis | `skein-web` state: sessions, cookie-encryption keys, login throttling, SignalR backplane | no |
 | NATS (Core) | Live-event bus from `skein-api` to `skein-web` | no |
@@ -50,16 +54,26 @@ The primary backend. Go with `chi`, `pgx/v5` + `pgxpool`, `golang-migrate`,
   the domain packages; a small part of it is generated with `sqlc`
   (`internal/storage/queries` → `internal/storage/generated`). There is no ORM.
 - **Surfaces.** On the main port: the internal REST API of the web UI under
-  `/ui/v1` (reached only through `skein-web`), the MCP server under `/mcp`, a
-  read-only agent task-monitor API under `/agent/v1` (short-lived `skm_`
-  tokens), RFC 9728 protected-resource metadata under `/.well-known/` (only when
-  authorization servers are configured), and `/healthz`, `/ready`, `/metrics`.
-  For one transitional release the main port also accepts the old prefix
+  `/ui/v1` (reached only through `skein-web`), and `/healthz`, `/ready`,
+  `/metrics`. For one transitional release the main port also accepts the old prefix
   `/api/v1` for the internal API, so old and new `skein-web` both work against
   it and the UI has no downtime during the rollout. `skein-api` is rolled out
   before or together with `skein-web`: a new `skein-web` does not become ready
   against an old `skein-api`. The release after it removes the old prefix
   ([DEPLOYMENT-NOTES §4.2](DEPLOYMENT-NOTES.md)).
+- **MCP listener.** A listener on its own port (5104 by default, always on)
+  serves the programmatic clients and nothing else: the MCP server under `/mcp`
+  (and `/mcp/`), the read-only agent task-monitor API under `/agent/v1`
+  (short-lived `skm_` tokens) and the RFC 9728 protected-resource metadata
+  under `/.well-known/oauth-protected-resource` (only when authorization
+  servers are configured); every other path is 404. The edge routes these
+  paths to it directly. It trusts no inbound `X-Skein-*` header except the API
+  key and no cookie, and it strips them before any handler runs: identity
+  comes only from the API key or the monitor token. It has no write timeout,
+  so the server does not cut a long MCP stream. `/ready` does not
+  succeed until this port is bound, and on shutdown the listener closes its
+  streams and waits for its handlers within the same shutdown budget, before
+  the background workers and the database pool stop.
 - **Public REST API.** A second listener on its own port (5103 by default; on
   by default, switched off by a setting) serves `/api/v1` and only that:
   authenticated by an API key, with the key's permissions, scope and expiry
@@ -90,13 +104,13 @@ The BFF between the browser and `skein-api`. It does not serve the SPA.
 - **Own endpoints.** `/api/auth/*` (login, logout, current user, client
   configuration, account flows such as sign-up and password reset), the OIDC
   challenge `/oauth2/start` in native-OIDC mode, and the SignalR hub at `/hub`.
-- **Reverse proxy.** `/api/v1/*` (to `skein-api`'s internal API at
-  `/ui/v1/*`: the browser's paths do not change), `/mcp`, `/agent/v1/*` and the
-  `/.well-known/oauth-protected-resource*` documents are forwarded to
-  `skein-api` by our own small middleware rather than YARP: one upstream and a
+- **Reverse proxy.** `/api/v1/*` is forwarded to `skein-api`'s internal API at
+  `/ui/v1/*` (the browser's paths do not change) by our own small middleware
+  rather than YARP: one upstream and a
   fixed identity-forwarding shape do not justify the dependency, and it keeps the
   trust boundary readable in a couple of files (rationale in the
-  `ApiProxyMiddleware` doc comment).
+  `ApiProxyMiddleware` doc comment). MCP, the agent API and the OAuth
+  discovery documents do not pass through `skein-web`.
 - **Settings come from `skein-api`.** `skein-web` keeps no installation settings
   of its own: it reads the authentication mode from `skein-api` before the host
   is built and refuses to start without an answer; behaviour flags are fetched
@@ -119,24 +133,29 @@ and the "new version available" banner tracks the SPA version alone.
 ┌──────────────────────────────────────────────────────────────────────────┐          │
 │ Public edge: skein-frontend nginx (Compose) / cluster gateway (k8s)      │          │
 │   SPA static files                                                       │          │
-│   /api/  /hub  /mcp  /agent/v1  /oauth2/                                 │          │
-│   /.well-known/oauth-protected-resource*                                 │          │
-│        └──────────────────────────► skein-web                            │          │
-└──────────────────────────────────────┬───────────────────────────────────┘          │
-                                       ▼ HTTP (internal)                              │ TLS proxy /
-┌──────────────────────────────────────────────────────────────────────────┐          │ Ingress
-│ skein-web (BFF)                                                          │          │
-│   /api/auth/*   /oauth2/start   /hub (SignalR)                           │          │
-│   proxy: /api/v1/* → /ui/v1/*   /mcp  /agent/v1/*  /.well-known/…        │          │
-└────┬──────────────────────────┬─────────────────────────────▲────────────┘          │
-     │ sessions, keys,          │ HTTP + X-Skein-* headers    │ subscribe             │
-     │ backplane                ▼                             │                       │
-  ┌──┴───┐   ┌──────────────────────────────────────────┐   ┌─┴────┐                  │
-  │Redis │   │ skein-api                                │──►│ NATS │                  │
-  └──────┘   │   main port: /ui/v1  /mcp  /agent/v1     │pub└──────┘                  │
-             │   public port: /api/v1 ◄─────────────────┼─────────────────────────────┘
-             │   domain packages + background workers   │
-             └──┬─────────────┬──────────────┬──────────┘
+│   /api/  /hub  /oauth2/ ──────────────────► skein-web                    │          │
+│   /mcp  /agent/v1  /.well-known/oauth-protected-resource*                │          │
+│        └──────────────────────────────────► skein-api, MCP listener      │          │
+└──────────────────────────────────────┬────────────────────────┬──────────┘          │
+                                       ▼ HTTP (internal)        │                     │ TLS proxy /
+┌──────────────────────────────────────────────────────────┐    │                     │ Ingress
+│ skein-web (BFF)                                          │    │                     │
+│   /api/auth/*   /oauth2/start   /hub (SignalR)           │    │                     │
+│   proxy: /api/v1/* → /ui/v1/*                            │    │                     │
+└────┬──────────────────────────┬─────────────▲────────────┘    │                     │
+     │ sessions, keys,          │ HTTP +      │ subscribe       │ HTTP                │
+     │ backplane                │ X-Skein-*   │                 │                     │
+  ┌──┴───┐                      │          ┌──┴───┐             │                     │
+  │Redis │                      │          │ NATS │             │                     │
+  └──────┘                      │          └──▲───┘             │                     │
+                                ▼             │ pub             ▼                     │
+             ┌────────────────────────────────┴──────────────────────────────┐        │
+             │ skein-api                                                     │        │
+             │   main port: /ui/v1                                           │        │
+             │   MCP listener: /mcp  /agent/v1  /.well-known/…               │        │
+             │   public port: /api/v1 ◄──────────────────────────────────────┼────────┘
+             │   domain packages + background workers                        │
+             └──┬─────────────┬──────────────┬───────────────────────────────┘
                 ▼             ▼              ▼
           ┌──────────┐  ┌──────────┐  ┌────────────────────────────────┐
           │PostgreSQL│  │ S3 store │  │ External: Ollama, Keycloak,    │
@@ -220,17 +239,24 @@ same bus.
 
 ```
 MCP client ──POST /mcp, X-Skein-Api-Key: ska_… (or Authorization: Bearer ska_…),
-             Mcp-Session-Id──► edge (no buffering) ──► skein-web ──► skein-api
-  skein-api: validates the key, identifies the owning user and the agent
-             session, runs the tool, streams the response back
+             Mcp-Session-Id──► edge (no buffering) ──► skein-api, MCP listener
+  skein-api: ignores identity headers and cookies the client sends, picks
+             the key (Bearer compatibility), validates it, identifies the
+             owning user and the agent session, runs the tool, streams the
+             response back
 ```
+
+`skein-web` is not on this path. Requests of one MCP session may land on
+different `skein-api` replicas: the session id is only checked for its format,
+so the edge needs no affinity for `/mcp`.
 
 ### Agent task-monitor
 
 A small runner script, fetched from `/agent/v1/monitor-script`, polls
-`/agent/v1/notifications/poll` with a short-lived read-only `skm_` token.
-`skein-web` forwards this path ahead of cookie authentication (the token is not a
-cookie); `skein-api` re-checks the visibility of every event it returns.
+`/agent/v1/notifications/poll` with a short-lived read-only `skm_` token. The
+edge sends `/agent/v1` to the MCP listener of `skein-api`, which accepts only
+the monitor token there (no API key, no cookie) and re-checks the visibility
+of every event it returns.
 
 ## Authentication
 
@@ -257,11 +283,19 @@ password, so a misconfigured IdP cannot lock the installation.
   check applies on `/mcp` and on the public REST API. On `/mcp`,
   `Mcp-Session-Id` identifies the individual agent session for audit.
 - **Bearer compatibility.** MCP clients that only send `Authorization: Bearer`
-  are supported at the boundary: `skein-web` translates a `Bearer ska_…` value
-  into `X-Skein-Api-Key` and never forwards `Authorization` upstream. A
-  non-`ska_` bearer token is not translated and is stripped; two different
-  credentials on one request are rejected with `400 invalid_request`
-  (RFC 6750).
+  are supported on `/mcp`: the MCP listener of `skein-api` takes a
+  `Bearer ska_…` value as the key and removes `Authorization` before any
+  handler. A bearer token that is not a Skein key (another token, a non-ASCII
+  value) is ignored and the request goes on as if it were absent. Two
+  different credentials on one request, `Authorization` sent more than once
+  with a Skein key, or `X-Skein-Api-Key` with more than one non-empty value are
+  rejected with `400 invalid_request` (RFC 6750) before the key is checked.
+- **Any owner's key.** Keys of internal and external owners are admitted on
+  `/mcp` alike, subject to the usual checks of the key. The listener does not
+  check `Host` against an allow-list (the edge decides which host names reach
+  it); the MCP SDK's DNS-rebinding guard still answers 403 when the connection
+  arrives on a loopback address with a `Host` that is not `localhost` or a
+  loopback address.
 - **Discovery.** When authorization servers are configured, `skein-api`
   publishes RFC 9728 protected-resource metadata and advertises it in
   `WWW-Authenticate` on a 401 from `/mcp`. It does not serve authorization-server
@@ -317,8 +351,11 @@ It starts the published images of the release pinned in `versions.env`; adding
 `-f docker-compose.local.build.yml` builds them from `projects/` instead and adds a
 Vite dev-server service for frontend development.
 
-The application is reached through `skein-frontend` on host port 8080;
-`skein-web` and the main port of `skein-api` have no host ports. The public REST
+The application is reached through `skein-frontend` on host port 8080; its
+nginx sends MCP and the agent paths to the MCP listener of `skein-api` (5104),
+finding the container by name, so a re-created `skein-api` with a new address
+is found without restarting nginx. `skein-web`, the main port and the MCP
+listener of `skein-api` have no host ports. The public REST
 API port of `skein-api` (5103) is published for API clients, and Garage's S3
 port is published so that browsers can follow presigned URLs. All three ports
 are bound to `127.0.0.1`. Ollama, Keycloak and SMTP are not part of the stack
@@ -328,8 +365,9 @@ and are configured as external addresses.
 
 ```
 Internet → Ingress / Gateway (TLS)
-             ├─ main host: /api/  /hub  /mcp  /agent/v1  /oauth2/  /.well-known/oauth-protected-resource*
-             │        → skein-web Service
+             ├─ main host: /api/  /hub  /oauth2/ → skein-web Service
+             ├─ main host: /mcp  /agent/v1  /.well-known/oauth-protected-resource*
+             │        → skein-api Service, MCP port (5104)
              ├─ main host: everything else → skein-frontend Service
              └─ public API host: /api/v1 → skein-api Service, public port
            skein-web → skein-api Service, main port (cluster-internal)
