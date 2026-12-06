@@ -123,7 +123,10 @@ See [Kubernetes](#kubernetes).
 ### Using the local stack
 
 - **Agents** connect through MCP at `http://localhost:8080/mcp` with the header
-  `X-Skein-Api-Key: ska_…`. Create the key in the UI.
+  `X-Skein-Api-Key: ska_…`. Create the key in the UI. The frontend's nginx
+  forwards `/mcp` and the agent API `/agent/v1` to the MCP listener of
+  skein-api (port 5104 inside the compose network), not through skein-web;
+  see [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Your own settings** (Web Push keys `SKEIN_VAPID_PUBLIC` and
   `SKEIN_VAPID_PRIVATE`, `OLLAMA_URL`, …) go in `.env`, see
   [`.env.example`](.env.example). Pass it as a second file:

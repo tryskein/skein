@@ -12,7 +12,9 @@ tools — those live next to the code (see [Configuration](#configuration)).
    outside for the web UI, MCP and agents. It sends the browser's backend
    paths to `skein-web` and the paths of programmatic clients (MCP, the agent
    task-monitor API, the OAuth discovery documents) to the MCP listener of
-   `skein-api`, which authenticates every such request itself. `skein-web` and
+   `skein-api`. It authenticates `/mcp` (API key) and the monitor script and
+   poll (monitor token) itself; the monitor loader and the OAuth discovery
+   documents are public. `skein-web` and
    the main port of `skein-api` are not exposed publicly. The one exception is
    the public REST API: a separate port of `skein-api`, published on a host of
    its own and reached without `skein-web`. It serves nothing but `/api/v1`, and

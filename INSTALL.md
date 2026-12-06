@@ -241,13 +241,16 @@ advisory lock, so one applies them and the others see nothing to do.
   `X-Forwarded-Host` to the public host name and `remove` `Forwarded`.
 - **MCP and the agent paths.** `/mcp`, `/agent/v1` and
   `/.well-known/oauth-protected-resource` go straight to skein-api's MCP port
-  (5104). skein-api authenticates every request there itself (an API key on
-  `/mcp`, a monitor token on `/agent/v1`) and checks no host name:
+  (5104). skein-api authenticates `/mcp` (an API key) and the monitor script
+  and poll (a monitor token) itself; the monitor loader and the OAuth
+  protected-resource documents are public. It checks no host name:
   `SKEIN_ALLOWED_HOSTS` does not apply to these paths, and the host names
   that reach them are the ones your Ingress or Gateway routes. Keep the
   examples' streaming settings: no response buffering, and read and send
   timeouts of 3600 s on ingress-nginx (a request timeout of 3600 s on an
-  HTTPRoute).
+  HTTPRoute). If a NetworkPolicy restricts traffic into the skein-api pods,
+  let the ingress controller or Gateway proxy reach port 5104 (and the
+  skein-frontend pods too, if their nginx forwards these paths).
 - **`SKEIN_PUBLIC_API_TRUSTED_PROXIES`** is the same decision for the public
   REST API port of skein-api: the addresses the Ingress/Gateway connects to
   skein-api from (the example uses the same pod network as for skein-web; with
@@ -325,9 +328,18 @@ clients reconnect; the window protects requests, not hour-long streams.
 
 Run section 7 with `kubectl -n <namespace> exec deploy/skein-api -- curl ...`
 for the internal checks and the public address for the rest. The Ingress or Gateway must
-send `/mcp` and `/agent/v1` to the MCP port 5104 of the skein-api Service
-(checks 6 and 7). `kubectl -n <namespace> get endpoints skein-api` must list
-port 5104 for every Ready skein-api pod.
+send `/mcp` and `/agent/v1` to the MCP port of the skein-api Service (5104
+unless you changed it, B3) (checks 6 and 7). Check that the Service publishes
+that port for every Ready skein-api pod; the default table of
+`kubectl get endpoints` shows only a few entries, so read the EndpointSlices:
+
+```bash
+kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=skein-api \
+  -o jsonpath='{range .items[*]}ports: {range .ports[*]}{.name}={.port} {end}{"\n"}{range .endpoints[*]}  {.targetRef.name} ready={.conditions.ready}{"\n"}{end}{end}'
+```
+
+Each slice lists its ports and then its pods: the slice that has `mcp=` with
+your port must list every skein-api pod with `ready=true`.
 
 Confirm two Ready replicas for each application Deployment. If the public REST
 API is routed, run the two `curl` checks of section 7 point 6 against its host.
@@ -374,7 +386,12 @@ and the rest after it ([DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 2). If
 a GitOps controller reconciles these manifests, suspend it (and any image
 automation) first, or it undoes the scaling. The release that introduces the
 service-call marker has a rule of its own:
-[DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 4.7. What to look for in the
+[DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 4.7. The release that gives
+skein-api its MCP listener is not a tag change either: it also changes the
+skein-api manifest (`SKEIN_MCP_PORT`, the `mcp` port of the Deployment and the
+Service) and the routes of `/mcp`, `/agent/v1` and the OAuth documents, in a
+fixed order; apply it as [DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 6
+says. What to look for in the
 logs after an upgrade is in section 8, point 5. Back up PostgreSQL and the
 bucket with the tools of the services that host them; Redis needs no backup.
 
@@ -1060,13 +1077,16 @@ The service names below are those of the compose file: `skein-api`, `skein-web`,
      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"install-check","version":"0"}}}'
    ```
 
-   A JSON-RPC result naming the server means MCP works. The request goes
-   through skein-frontend to the MCP listener of skein-api (port 5104 inside
-   the compose network; in Kubernetes the route of B5 sends it there). The
-   same request with `Authorization: Bearer $KEY` instead of `X-Skein-Api-Key`
-   must give the same result. A `401` means the key was not accepted; a
-   `400 invalid_request` means the request carried two different keys or one
-   header twice. A `403` from a key that works elsewhere can be the MCP
+   A JSON-RPC result naming the server means MCP works. With Compose the
+   request goes through skein-frontend to the MCP listener of skein-api (port
+   5104 inside the compose network); in Kubernetes the route of B5 sends it
+   there directly. The same request with `Authorization: Bearer $KEY` instead
+   of `X-Skein-Api-Key` must give the same result. A `401` means the key was
+   missing or not accepted. A `400 invalid_request` means the request carried
+   two different keys, more than one non-empty `X-Skein-Api-Key`, or
+   `Authorization` more than once with a Skein key; a bearer token that is not
+   a Skein key is ignored, not refused (ARCHITECTURE.md, Bearer compatibility).
+   A `403` from a key that works elsewhere can be the MCP
    library's DNS-rebinding guard: your own reverse proxy reaches skein-api over
    a loopback address (`127.0.0.1`, `::1`) while passing the public host name.
    Point that proxy at an address that is not loopback, or let it send `Host:
@@ -1088,6 +1108,14 @@ The service names below are those of the compose file: `skein-api`, `skein-web`,
    skein-api (port 5104), not to skein-web; a working route answers `401`
    here, because the request carries no monitor token. If your own proxy
    sends only some paths to skein-frontend, send `/agent/v1/` there too.
+   That `401` proves the route, not a working monitor. After an upgrade that
+   moves these paths ([DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 6),
+   also check with a real token: take a monitor minted before the upgrade
+   whose token is still valid, change an issue it watches and confirm that
+   the agent receives the event. If that monitor stopped during the upgrade
+   (`server_unreachable`, `paused`), run its same command again and confirm
+   that it starts and delivers the event. This downloads the runner and polls
+   with the existing token through the public address.
 8. **SSO only:** log out and in again; confirm the browser was sent to the IdP
    with an `https://<host>/api/auth/oidc-callback` redirect URI.
 9. **Host names (`SKEIN_ALLOWED_HOSTS`, A1).** Two different failures:

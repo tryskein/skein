@@ -1013,38 +1013,81 @@ change; agents' MCP configurations and monitor commands keep working.
 
 ### 6.1 One set, in one order, with a short window
 
-**Required:** update the whole set together — the skein-api image, the
-skein-frontend and skein-web images, and wherever your own routing names
-these paths (port 5104 of the skein-api container and Service, the routes of
-your Ingress, Gateway or reverse proxy). Apply it in this order:
+**Required:** update the whole set together — the skein-api image with its
+configuration and port 5104, the skein-frontend and skein-web images, a
+NetworkPolicy if one restricts traffic into the skein-api pods, and wherever
+your routing names these paths (Ingress, Gateway or your own reverse proxy).
+Apply it in this order:
 
-1. skein-api of this release; wait until every replica is ready (ready means
-   the MCP listener holds its port);
-2. the routes that send `/mcp`, `/agent/v1` and
-   `/.well-known/oauth-protected-resource` to port 5104 of skein-api;
-3. skein-frontend and skein-web of this release.
+1. **skein-api.** Its image of this release, `SKEIN_MCP_PORT`, the `mcp`
+   containerPort of the Deployment and the `mcp` port of the Service
+   `skein-api`, all in one change; the named Service port is published here,
+   before any route points at it. If a NetworkPolicy restricts traffic into
+   the skein-api pods, let the ingress controller or Gateway proxy reach port
+   5104 in the same change (and the skein-frontend pods, if their nginx
+   forwards these paths). Wait until every replica is ready: ready means the
+   MCP listener holds its port.
+2. **The routes** that send `/mcp`, `/agent/v1` and
+   `/.well-known/oauth-protected-resource` to port 5104 of skein-api. With
+   ingress-nginx, first remove these paths from the `skein` Ingress, then
+   create `skein-mcp`: the controller's admission webhook refuses an Ingress
+   whose host and path another Ingress already holds.
+3. **skein-frontend and skein-web** of this release.
+
+With the Kubernetes examples, change the three `newTag` values in your copy
+and run from its `kubernetes/` directory:
+
+```bash
+# 1. skein-api: its ConfigMap, Service (with the mcp port), Deployment and PDB
+kubectl kustomize . | kubectl -n <namespace> apply -f - -l app.kubernetes.io/name=skein-api
+kubectl -n <namespace> rollout status deployment/skein-api
+# 2. ingress-nginx: `skein` without the paths first, then `skein-mcp`
+kubectl kustomize . | kubectl -n <namespace> apply -f - -l app.kubernetes.io/name=skein
+kubectl kustomize . | kubectl -n <namespace> apply -f - -l app.kubernetes.io/name=skein-mcp
+#    Cilium instead: the Gateway and the HTTPRoutes
+#    kubectl kustomize ../kubernetes-cilium | kubectl -n <namespace> apply -f - -l app.kubernetes.io/name=skein
+# 3. everything else (use -k ../kubernetes-cilium with Cilium)
+kubectl -n <namespace> apply -k .
+kubectl -n <namespace> rollout status deployment/skein-web
+kubectl -n <namespace> rollout status deployment/skein-frontend
+```
+
+Between steps 1 and 2, check the Service port with the EndpointSlice command
+of `INSTALL.md` B7. A GitOps controller applies a commit at once and in its
+own order, so give it one commit per step and let each reconcile before the
+next; suspend image automation for the window (2.4).
+
+In Compose the whole set is one `docker compose … pull` and `up -d`:
+skein-frontend waits for skein-api and skein-web (`depends_on`), and the
+window is the time the containers take to be recreated.
 
 **Why.** The old skein-web forwarded these paths to the main port of
 skein-api, which this release no longer serves them on; the new skein-web
 does not forward them at all. Between the first change of the set and the
 last one, new MCP requests and monitor polls can land on a proxy without the
 route, on an old pod without port 5104, or on a new pod without the old
-route, and fail. The window is accepted; the order keeps it short. The nginx
-of skein-frontend resolves `skein-api` at start and does not start while the
-name does not resolve, so in Compose it waits for skein-api
-(`depends_on`); in Kubernetes the Service `skein-api` must exist before the
-new frontend pods start. In Compose the whole set is one `docker compose …
-pull` and `up -d`, and the window is the time the containers take to be
-recreated. MCP streams that are open when a pod restarts are cut, as in any
-rollout; clients reconnect.
+route, and fail. This release cannot avoid that window; the order keeps it
+short. The nginx of skein-frontend resolves `skein-api` at start and does not
+start while the name does not resolve, so the Service `skein-api` must exist
+before new frontend pods start. MCP streams that are open when a pod restarts
+are cut, as in any rollout; clients reconnect.
 
 **Rollback:** roll back the whole set, never a part of it. Only "all old"
 and "all new" work: any mix keeps MCP and the monitors broken until the set
-is aligned again. The routes go back to skein-web together with the images.
+is aligned again. With ingress-nginx, delete `skein-mcp` first
+(`kubectl -n <namespace> delete ingress skein-mcp`), then apply your copy of
+the previous release, which gives the paths back to `skein` and restores the
+images, the configuration and the Service. A GitOps controller that does not
+prune leaves `skein-mcp` in the cluster when a commit removes it: delete it
+by hand before the commit that gives the paths back to `skein`. With Cilium,
+applying the previous release rewrites the HTTPRoute. In Compose, set the
+previous `SKEIN_VERSION`, use the compose file of that release and run
+`up -d`.
 
-**How to check, after the rollout and after a rollback:** the MCP check and
-the task-monitor check of `INSTALL.md` section 7 (points 6 and 7), at the
-public address agents use.
+**How to check, after the rollout and after a rollback:** checks 6 and 7 of
+`INSTALL.md` section 7 at the public address agents use. Check 7 includes a
+monitor minted before the change, with its own token: the `401` without a
+token proves the route, not a working monitor.
 
 ### 6.2 Task monitors during the window
 
@@ -1069,9 +1112,10 @@ skein-api over a loopback address, do not pass it a public `Host`.
 
 **Why.** skein-web checked the host name of every request, these paths
 included, against `SKEIN_ALLOWED_HOSTS`. skein-api checks no host name on the
-MCP listener: every request there authenticates with its own credential (an
-API key on `/mcp`, a monitor token on `/agent/v1`), and keys of internal and
-external owners are admitted alike, subject to the usual checks of the key.
+MCP listener. It authenticates `/mcp` with an API key and the monitor script
+and poll with a monitor token; the monitor loader and the OAuth
+protected-resource documents are public. Keys of internal and external owners
+are admitted on `/mcp` alike, subject to the usual checks of the key.
 `SKEIN_ALLOWED_HOSTS` now covers only the paths skein-web serves; a
 programmatic client that sends another host name through a route that reaches
 the listener is no longer refused for that. The MCP library keeps one guard
