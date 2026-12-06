@@ -175,10 +175,13 @@ services:
     cpus: 0.5
     mem_limit: 256m
     image: ${E2E_FRONTEND_IMAGE:?E2E_FRONTEND_IMAGE is not set - run scripts/e2e-test.sh}
-    # nginx resolves skein-api when it starts (its MCP upstream); the name
-    # exists once the container runs, and the MCP port is bound before /ready.
+    # nginx resolves skein-api (its MCP upstream) and skein-web when it starts;
+    # each name exists once its container runs, and the MCP port of skein-api
+    # is bound before /ready.
     depends_on:
       skein-api:
+        condition: service_healthy
+      skein-web:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:5102/healthz || exit 1"]
