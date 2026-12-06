@@ -4,8 +4,9 @@
 #   - `mcp` (5104, SKEIN_MCP_PORT in configmap.yaml): the MCP listener - MCP
 #     (/mcp), the agent API (/agent/v1) and the OAuth protected-resource
 #     documents. The `skein-mcp` Ingress (or the HTTPRoute with Cilium) sends
-#     these paths here directly; skein-api authenticates every request itself
-#     (API key or monitor token) and checks no host name.
+#     these paths here directly. skein-api authenticates /mcp (API key) and the
+#     monitor script and poll (monitor token) itself; the monitor loader and
+#     the OAuth documents are public. It checks no host name.
 #   - `public` (5103, SKEIN_PUBLIC_API_PORT in configmap.yaml): the public REST
 #     API (/api/v1, authenticated by an API key), on a host of its own
 #     (ingress.yaml). skein-api runs no check of its own on who may reach that

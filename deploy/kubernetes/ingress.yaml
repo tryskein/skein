@@ -30,10 +30,13 @@
 #   - /hub: cookie affinity is required for the two skein-web replicas, with
 #     reassignment when a backend fails (the `skein-hub` Ingress below).
 #
-# ALL paths listed for skein-web and skein-api are needed. The agent API
-# (/agent/v1) and the OAuth metadata documents must not fall through to
-# skein-frontend: it would answer them with the HTML of the web UI (200
-# text/html) and agents would not work. /oauth2 is used only in the single
+# ALL paths listed for skein-web and skein-api are needed. The direct routes
+# to skein-api below are the intended entry points of MCP, the agent API
+# (/agent/v1) and the OAuth metadata documents. The nginx of the bundled
+# skein-frontend image would also forward them to skein-api:5104 if they fell
+# through to it, but that adds a hop and its own failures; a frontend whose
+# nginx lacks those locations answers them with the HTML of the web UI (200
+# text/html), and agents do not work. /oauth2 is used only in the single
 # sign-on modes. skein-api checks no host name on its MCP listener: the host
 # names that reach it are the ones routed here.
 apiVersion: v1
@@ -83,14 +86,21 @@ spec:
 # agent task-monitor API (/agent/v1) and the OAuth protected-resource documents
 # (the Prefix path covers /.well-known/oauth-protected-resource and its /mcp
 # variant). Responses are not buffered and the read and send timeouts are
-# 3600 s, with no limit on the whole request. skein-api authenticates these
-# requests itself (API key or monitor token).
+# 3600 s, with no limit on the whole request. skein-api authenticates /mcp
+# (API key) and the monitor script and poll (monitor token) itself; the
+# monitor loader and the OAuth documents are public.
+# Upgrading from a release where these paths belonged to the `skein` Ingress:
+# remove them from `skein` before this Ingress exists, and on a rollback delete
+# this Ingress before giving them back to `skein`. ingress-nginx's admission
+# webhook refuses an Ingress whose host and path another one already holds.
+# The label `app.kubernetes.io/name: skein-mcp` lets you apply it on its own
+# (DEPLOYMENT-NOTES.md, section 6.1).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: skein-mcp
   labels:
-    app.kubernetes.io/name: skein
+    app.kubernetes.io/name: skein-mcp
     app.kubernetes.io/part-of: skein
   annotations:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
