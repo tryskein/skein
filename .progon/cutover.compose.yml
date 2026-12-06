@@ -1,0 +1,54 @@
+# Overlay of docker-compose.local.yml for the cutover check
+# (.progon/cutover_test.py). The test starts the stack twice in one compose
+# project: first with the release pinned in versions.env, then with the
+# images built from the working trees, on the same volumes.
+#
+# Network. The test creates the network itself (a free /24) and hands its
+# name in CUTOVER_NETWORK; compose takes it as external. The base file names
+# its network `skein-local`, which two stacks on one test machine would
+# share. Addresses are dynamic: the broker of the test machines refuses
+# static ones; how step 8 still gets skein-api a new address is described in
+# .progon/cutover_test.py.
+#
+# Entry point. skein-frontend is also on the request network of the run
+# (PROGON_NETWORK), where the test process and the monitor runner it starts
+# reach nginx as http://skein-frontend:5102. That address is the public URL
+# of the stack (SKEIN_AGENT_PUBLIC_URL, set by the test).
+networks:
+  default:
+    name: ${CUTOVER_NETWORK:?CUTOVER_NETWORK is not set - the stack is started by .progon/cutover_test.py}
+    external: true
+  request:
+    name: ${PROGON_NETWORK:?PROGON_NETWORK is not set - the stack is started by .progon/cutover_test.py}
+    external: true
+
+# Host ports. The stack publishes none: the test and the monitor reach it on
+# the request network only. A published port would also have to be taken
+# again by every recreated container while the broker of the test machine
+# still counts it as held by the old one.
+services:
+  garage:
+    ports: !reset []
+
+  skein-api:
+    ports: !reset []
+    environment:
+      # A short heartbeat, so a ping reaches the client of a GET stream within
+      # seconds (the default is 30s).
+      MCP_HEARTBEAT_INTERVAL: 2s
+    # The stop window must be longer than the graceful shutdown of skein-api
+    # (shutdownTimeout plus the teardown ceiling); the test checks the
+    # rendered value before it stops skein-api.
+    stop_grace_period: 45s
+
+  skein-frontend:
+    ports: !reset []
+    # As the Kubernetes manifest runs the image: the nginx user, a read-only
+    # root file system, and /tmp as the only writable place.
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      default: {}
+      request: {}

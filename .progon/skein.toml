@@ -53,6 +53,18 @@ mode = "unittest-files"
 start = ".progon"
 pattern = "e2e_test.py"
 
+# Cutover check: the release pinned in versions.env switched in place to the
+# images built from the working trees, on the same volumes, with a monitor
+# and MCP sessions live across the switch, a recreation of skein-api with
+# another address and its graceful stop. One ordered test; the steps are
+# described in .progon/cutover_test.py. It builds the same three images as
+# e2e, so it keeps the broker room of [defaults].
+[kind.cutover]
+[kind.cutover.options]
+mode = "unittest-files"
+start = ".progon"
+pattern = "cutover_test.py"
+
 # Acceptance stand: a disposable Skein stack held on the test machine for
 # checks by hand or by agents; the procedure is docs/acceptance-stand.md.
 # `stand` builds the three images from the working trees in

@@ -156,6 +156,23 @@ profile (9 CPUs and 12 GiB beyond the runner). There is no narrowed form of the
 wrapper; to run a single scenario call the harness directly on a machine with
 Docker, `./scripts/e2e-test.sh -- -g '<test title>'`.
 
+The kind `cutover` (`progon skein cutover`) is a test with a verdict, not a
+stand. It brings up `docker-compose.local.yml` with
+`.progon/cutover.compose.yml` on a network of its own: first the release
+pinned in `versions.env`, then, on the same volumes, the three images built
+from `projects/<service>`; the stack publishes no host port and is reached
+on the run's request network. Across that switch it checks the MCP and
+`/agent/v1` paths through the frontend nginx, a task monitor started on the
+release, a Postgres outage, the MCP heartbeat, discovery, a recreation of
+skein-api with another address, a separate nginx that finds skein-api only
+through a search domain, the graceful stop of skein-api and the loss of
+visibility. Its twelve steps are one ordered test, so the only narrowing is
+the file itself, `cutover_test.py`; a run in which not every step executed is
+red. It keeps the broker room of the profile's defaults (9 CPUs and 12 GiB):
+it builds the same three images as e2e. `progon skein e2e` also returns the
+Playwright JSON report (`results.json`) in the run's results, red or green; a
+harness that leaves no report fails the wrapper.
+
 The integration harness of skein-api is covered by `progon api integ` in that
 repository.
 
