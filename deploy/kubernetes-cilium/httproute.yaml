@@ -16,13 +16,22 @@ spec:
       sectionName: https
   hostnames: [skein.example.com]
   rules:
+    # The paths of programmatic clients go straight to skein-api's MCP
+    # listener, not through skein-web: MCP, the agent task-monitor API and the
+    # OAuth protected-resource documents (the prefix covers the /mcp variant).
     - matches:
-        - path: {type: PathPrefix, value: /api}
         - path: {type: PathPrefix, value: /mcp}
         - path: {type: PathPrefix, value: /agent/v1}
-        - path: {type: PathPrefix, value: /oauth2}
         - path: {type: PathPrefix, value: /.well-known/oauth-protected-resource}
       # MCP and agent responses can stream for a long time.
+      timeouts:
+        request: 3600s
+      backendRefs:
+        - name: skein-api
+          port: 5104
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+        - path: {type: PathPrefix, value: /oauth2}
       timeouts:
         request: 3600s
       backendRefs:

@@ -1,8 +1,11 @@
 # skein-frontend: nginx with the web UI bundle. It reads no environment
-# variables. Its nginx also forwards /api, /hub, /mcp, /agent/v1 and the OAuth
-# paths to the host `skein-web:8080`. The Kubernetes routing examples send
-# backend paths directly to skein-web so /hub cookie affinity selects the
-# replica holding the SignalR connection.
+# variables. Its nginx also forwards /api, /hub and /oauth2 to the host
+# `skein-web:8080`, and /mcp, /agent/v1 and the OAuth protected-resource
+# documents to `skein-api:5104` (the Service skein-api in this namespace; the
+# name is resolved through the pod's search domains and re-resolved while
+# nginx runs). The Kubernetes routing examples send backend paths directly to
+# their services instead, so /hub cookie affinity selects the replica holding
+# the SignalR connection.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,8 +31,8 @@ spec:
     spec:
       # SHUTDOWN WINDOW. With the routing of ingress.yaml this pod serves static
       # files only, whose requests are short: preStop sleep 5 s + a few seconds
-      # of drain -> 30 s is ample. If you route the API paths through this nginx
-      # instead, its streams (/mcp, /hub, up to 3600 s of proxy timeout) outlive
+      # of drain -> 30 s is ample. If you route the backend paths through this
+      # nginx instead, its streams (/mcp, /hub, up to 3600 s of proxy timeout) outlive
       # any window: use the window of skein-web (60 s) or longer, knowing that
       # streams still open at the end are cut.
       terminationGracePeriodSeconds: 30

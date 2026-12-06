@@ -1,11 +1,15 @@
-# skein-api: business logic, the internal REST API of the web UI (/ui/v1), MCP
-# (/mcp), the agent API (/agent/v1). These are on port `http` (5100), reached
-# only through skein-web; the browser's /api/v1 is proxied by skein-web to
-# /ui/v1. The public REST API (/api/v1, authenticated by an API key) is a
-# separate server on port `public` (5103, SKEIN_PUBLIC_API_PORT in
-# configmap.yaml); it is the one skein-api port with an Ingress route of its
-# own (ingress.yaml, a host of its own). skein-api runs no check of its own on
-# who may reach that port: the Ingress decides it.
+# skein-api: business logic and three ports here.
+#   - `http` (5100): the internal REST API of the web UI (/ui/v1), reached only
+#     through skein-web, which proxies the browser's /api/v1 to it; probes.
+#   - `mcp` (5104, SKEIN_MCP_PORT in configmap.yaml): the MCP listener - MCP
+#     (/mcp), the agent API (/agent/v1) and the OAuth protected-resource
+#     documents. The `skein-mcp` Ingress (or the HTTPRoute with Cilium) sends
+#     these paths here directly; skein-api authenticates every request itself
+#     (API key or monitor token) and checks no host name.
+#   - `public` (5103, SKEIN_PUBLIC_API_PORT in configmap.yaml): the public REST
+#     API (/api/v1, authenticated by an API key), on a host of its own
+#     (ingress.yaml). skein-api runs no check of its own on who may reach that
+#     port: the Ingress decides it.
 # Its optional operator port is never exposed here.
 apiVersion: apps/v1
 kind: Deployment
@@ -34,7 +38,9 @@ spec:
       # sends SIGKILL terminationGracePeriodSeconds after the pod was marked
       # Terminating, so the window must cover, in sequence:
       #     preStop sleep                                   10 s
-      #   + HTTP drain (shutdownTimeout in skein-api)       25 s
+      #   + HTTP drain (shutdownTimeout in skein-api),
+      #     including the wait for the MCP listener's
+      #     handlers to return                              25 s
       #   + parallel teardown of NATS and the background
       #     workers, each capped at                         10 s
       #   = 45 s, plus a margin of 15 s                  -> 60 s.
@@ -65,6 +71,10 @@ spec:
           ports:
             - name: http
               containerPort: 5100
+            # Must equal SKEIN_MCP_PORT in configmap.yaml, the Service port
+            # below and the port the MCP routes target.
+            - name: mcp
+              containerPort: 5104
             # Must equal SKEIN_PUBLIC_API_PORT in configmap.yaml.
             - name: public
               containerPort: 5103
@@ -134,6 +144,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  # The name is fixed: the nginx of skein-frontend proxies the MCP paths to
+  # `skein-api:5104`, so the Service must be called skein-api, in the same
+  # namespace as skein-frontend, and listen on 5104.
   name: skein-api
   labels:
     app.kubernetes.io/name: skein-api
@@ -146,6 +159,12 @@ spec:
     - name: http
       port: 5100
       targetPort: http
+    # The MCP listener: /mcp, /agent/v1 and the OAuth protected-resource
+    # documents; routed by the `skein-mcp` Ingress (or the `skein` HTTPRoute
+    # with Cilium) and by the nginx of skein-frontend.
+    - name: mcp
+      port: 5104
+      targetPort: mcp
     # The public REST API; routed by the `skein-public-api` Ingress (or the
     # `skein-public-api` HTTPRoute with Cilium).
     - name: public

@@ -22,6 +22,12 @@ data:
   PORT: "5100"
   LOG_LEVEL: "info"
 
+  # The MCP listener (/mcp, /agent/v1, the OAuth protected-resource documents).
+  # The same number must be the `mcp` containerPort and Service port in
+  # skein-api.yaml and the target of the MCP routes (ingress.yaml or the
+  # HTTPRoute); the nginx of the skein-frontend image targets 5104.
+  SKEIN_MCP_PORT: "5104"
+
   # Pool size PER POD. replicas x DATABASE_MAX_CONNS, plus one extra pod during
   # a rolling update (maxSurge: 1), must stay below max_connections of your
   # PostgreSQL. 2 replicas + 1 surge = 3 x 20 = 60.
