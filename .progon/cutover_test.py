@@ -10,31 +10,35 @@ and the monitor runner it starts reach the stack only through the nginx of
 skein-frontend, at the public URL http://skein-frontend:5102.
 
 Preconditions, each printed as a `cutover:` line:
-- a unique compose project and a network of the run: a free /24; the two
-  addresses of skein-api are fixed at the top of it, and each is free in the
-  network when it is assigned (see STACK_NETWORK_BLOCK);
+- a unique compose project and a network of the run: a free /24 with
+  dynamic addresses (see STACK_NETWORK_BLOCK);
 - one public URL (SKEIN_AGENT_PUBLIC_URL), the address of nginx;
 - the images of the release (versions.env) and the built ones differ;
 - the volumes of the project are the same before and after the switch;
 - skein-frontend runs as 101:101, read-only, with a tmpfs /tmp;
-- port 5104 is published on the host neither by the rendered
-  docker-compose.local.yml and docker-compose.production.yml nor by the
-  running skein-api.
+- no service of the rendered docker-compose.local.yml and
+  docker-compose.production.yml publishes port 5104 on the host, nor maps
+  any host port to it.
 
 Steps:
  1. Release: an administrator and a user log in through nginx -> skein-web;
     the user makes an API key and asks MCP for a task monitor; the monitor
-    starts from that command, polls and delivers a comment; its token and
-    cursor are saved.
+    starts from that command, polls and delivers a comment, and saves the
+    cursor past it. Then the monitor is paused (SIGSTOP), and a comment is
+    made past that cursor while the release still runs.
  2. Built images on the same volumes: MCP initialize, tools/list and DELETE
     through nginx.
  3. The loader and the runner of the new entry have the digests of the
     command, with no redirect; the same command started again reaches the
-    running monitor (already_running).
- 4. The monitor that was started in step 1 delivers the next comment from
-    its saved cursor.
- 5. Postgres stopped: a poll with the monitor's token gets 5xx; the token
-    and the cursor stay; after Postgres is back the monitor delivers again.
+    paused monitor's lock (already_running).
+ 4. The monitor of step 1 resumes on the new stack and delivers the comment
+    made while it was paused exactly once, and nothing from before its
+    cursor again: it went on from the cursor it saved on the release.
+ 5. Postgres stopped: a poll with the monitor's token gets skein-api's own
+    JSON 500 through nginx, never 401 or 403; the runner meets a 500 too
+    and keeps its token and cursor. The monitor is paused, Postgres comes
+    back, a comment is made, and the resumed monitor delivers it exactly
+    once.
  6. A GET stream of MCP through nginx gets a heartbeat ping before the
     request ends.
  7. Discovery: 401 through nginx, then the document at the challenge's URL,
@@ -49,15 +53,16 @@ Steps:
     search_domain_check): DNS from that container sees `skein-web`, does not see
     the bare `skein-api`, sees `skein-api.<domain>`; MCP passes through it.
 10. Before it: the rendered stop window of skein-api is longer than its
-    graceful shutdown. Then `docker compose stop skein-api` with an open GET
-    stream and a POST in progress: the stream is closed, the POST is
-    answered, skein-api exits 0 within the window with no error in its log.
+    graceful shutdown. Then `docker compose stop skein-api` with a GET stream
+    open when the stop begins and a POST in progress: the stream ends with a
+    normal EOF after the stop began, the POST is answered, skein-api exits 0
+    within the window with no error in its log.
 11. skein-api starts again and the monitor delivers again.
 12. The user loses the project: the monitor stops with visibility_lost and
     removes its token file.
 
-Every `cutover:` line goes to stderr at once; the unittest result line comes
-last on stdout.
+Every `cutover:` line goes to stderr at once, `cutover: step N: ...` when a
+step begins; the unittest result line comes last on stdout.
 """
 import hashlib
 import http.client
@@ -80,6 +85,8 @@ from typing import Any, Callable, NoReturn
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICES = ("skein-api", "skein-web", "skein-frontend")
+# The built images are tagged <BUILD_REGISTRY>-<grant>/skein-<service>:skein-<BUILD_TAG>,
+# so no other run on a shared machine rebuilds them; teardown removes them.
 BUILD_REGISTRY = "skein-cutover"
 BUILD_TAG = "worktree"
 
@@ -94,10 +101,10 @@ MCP_PORT = 5104
 # machine only makes N larger. The Docker broker of the test machines accepts
 # only 10.211.N.0/24 and 10.212.N.0/24 subnets, without --ip-range, and
 # refuses static container addresses, so every address is dynamic. Step 8
-# makes the new address of skein-api certain another way: between the
-# removal of the old container and the creation of the new one, a holder
-# container joins the network and takes the address the old one freed. The
-# change is then checked in `docker inspect`; no change fails the run.
+# asserts the change of skein-api's address in `docker inspect` (no change
+# fails the run); a holder container that joins the network between the
+# removal of the old container and the creation of the new one only makes
+# the reuse of the old address unlikely.
 STACK_NETWORK_BLOCK = "10.212"
 SEARCH_NETWORK_BLOCK = "10.212"
 # The holder: the image of the runner, present on the machine.
@@ -138,7 +145,9 @@ def required_env(name: str) -> str:
 
 
 def run(args: list[str], env: dict[str, str] | None = None, capture: bool = False,
-        check: bool = True) -> str:
+        check: bool = True, label: str = "") -> str:
+    """Runs a command; a failure names `label` instead of the command when
+    the command carries a secret."""
     result = subprocess.run(
         args, cwd=ROOT, env=env,
         stdout=subprocess.PIPE if capture else sys.stderr,
@@ -147,7 +156,7 @@ def run(args: list[str], env: dict[str, str] | None = None, capture: bool = Fals
     )
     if check and result.returncode != 0:
         detail = (result.stderr or "").strip() if capture else ""
-        raise RuntimeError("%s exited with %d %s" % (" ".join(args), result.returncode, detail))
+        raise RuntimeError("%s exited with %d %s" % (label or " ".join(args), result.returncode, detail))
     return result.stdout.strip() if capture else ""
 
 
@@ -160,9 +169,14 @@ def comment_body(marker: str) -> str:
 
 
 def container_logs(target: str) -> list[str]:
-    """Every line of `docker logs`, stdout and stderr together."""
-    return subprocess.run(["docker", "logs", target], cwd=ROOT, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True).stdout.splitlines()
+    """Every line of `docker logs`, stdout and stderr together; a failed read
+    fails the check that needs them."""
+    result = subprocess.run(["docker", "logs", target], cwd=ROOT, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    if result.returncode != 0:
+        raise AssertionError("docker logs %s exited with %d: %s"
+                             % (target, result.returncode, result.stdout.strip()[-500:]))
+    return result.stdout.splitlines()
 
 
 def parse_duration(value: str) -> float:
@@ -234,10 +248,12 @@ def sse_messages(raw: bytes) -> list[dict[str, Any]]:
 class Mcp:
     """A Streamable-HTTP MCP client over nginx with an API key."""
 
-    def __init__(self, key: str) -> None:
+    def __init__(self, key: str, timeout: float = 60) -> None:
         self.key = key
         self.session = ""
         self.next_id = 1
+        # The socket timeout of every request of this client.
+        self.timeout = timeout
 
     def headers(self) -> dict[str, str]:
         h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
@@ -247,7 +263,7 @@ class Mcp:
         return h
 
     def post(self, message: dict[str, Any]) -> tuple[int, http.client.HTTPMessage, bytes]:
-        return http_request("POST", "/mcp", self.headers(), json.dumps(message).encode(), timeout=60)
+        return http_request("POST", "/mcp", self.headers(), json.dumps(message).encode(), timeout=self.timeout)
 
     def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         rid = self.next_id
@@ -287,13 +303,14 @@ class Mcp:
         return json.loads(texts[0])
 
     def delete(self) -> int:
-        status, _, _ = http_request("DELETE", "/mcp", self.headers())
+        status, _, _ = http_request("DELETE", "/mcp", self.headers(), timeout=self.timeout)
         return status
 
 
 class EventStream:
-    """A GET stream of an MCP session, read on a thread: the time of the first
-    heartbeat ping, and of the end of the stream."""
+    """A GET stream of an MCP session, read on a thread: the first heartbeat
+    ping, and the time and outcome of the end of the stream (`eof` for a
+    normal end, else the error)."""
 
     def __init__(self, mcp: Mcp) -> None:
         self.conn = http.client.HTTPConnection(PUBLIC_HOST, PUBLIC_PORT, timeout=600)
@@ -306,10 +323,13 @@ class EventStream:
         self.content_type = self.resp.headers.get("Content-Type") or ""
         self.first_ping = threading.Event()
         self.ended = threading.Event()
+        self.ended_at = 0.0
+        self.outcome = ""
         self.thread = threading.Thread(target=self.read, daemon=True)
         self.thread.start()
 
     def read(self) -> None:
+        outcome = "eof"
         try:
             while True:
                 line = self.resp.readline()
@@ -323,9 +343,11 @@ class EventStream:
                         continue
                     if message.get("method") == "ping":
                         self.first_ping.set()
-        except (OSError, http.client.HTTPException):
-            pass
+        except (OSError, http.client.HTTPException) as exc:
+            outcome = "error: %s: %s" % (type(exc).__name__, exc)
         finally:
+            self.outcome = outcome
+            self.ended_at = time.monotonic()
             self.ended.set()
 
     def close(self) -> None:
@@ -432,10 +454,49 @@ class Monitor:
             time.sleep(1)
         raise AssertionError("the monitor saved no cursor within %d s" % timeout)
 
+    def wait_cursor_after(self, earlier: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
+        """The saved cursor once it differs from `earlier`: the runner saves
+        it after it has handled a page."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            cursor = self.cursor()
+            if cursor is not None and cursor != earlier:
+                return cursor
+            time.sleep(0.5)
+        raise AssertionError("the monitor's cursor did not move past %s within %d s" % (earlier, timeout))
+
+    def pause(self) -> None:
+        """Stops every process of the monitor (SIGSTOP to its group): it
+        sends no poll until resume()."""
+        os.killpg(self.proc.pid, signal.SIGSTOP)
+
+    def resume(self) -> None:
+        os.killpg(self.proc.pid, signal.SIGCONT)
+
+    def stderr_mark(self) -> int:
+        return len(self.stderr)
+
+    def wait_stderr(self, mark: int, pattern: str, timeout: float, what: str) -> list[str]:
+        """The stderr lines after `mark` that match `pattern`, once there is one."""
+        deadline = time.monotonic() + timeout
+        while True:
+            found = [line for line in list(self.stderr)[mark:] if re.search(pattern, line)]
+            if found:
+                return found
+            if time.monotonic() > deadline:
+                raise AssertionError("monitor: no %s within %d s; stderr since then: %s"
+                                     % (what, timeout, list(self.stderr)[mark:][-10:]))
+            time.sleep(0.5)
+
     def kill(self) -> None:
-        if self.proc.poll() is None:
+        """Ends the monitor and every process of its group; a monitor that is
+        already gone counts as ended. The group is killed even when its first
+        process has exited: a child of it may still run."""
+        try:
             os.killpg(self.proc.pid, signal.SIGKILL)
-            self.proc.wait()
+        except ProcessLookupError:
+            pass
+        self.proc.wait()
 
 
 def stop_on_sigterm(signum: int, frame: types.FrameType | None) -> NoReturn:
@@ -453,6 +514,9 @@ class Cutover(unittest.TestCase):
         self.search_network = "%s-search" % self.project
         self.search_nginx = "%s-nginx-search" % self.project
         self.holder = "%s-address-holder" % self.project
+        self.build_registry = "%s-%s" % (BUILD_REGISTRY, grant)
+        self.built_tags: list[str] = []
+        self.resolv_dir = os.path.join(RESULTS_DIR, "cutover-dns")
         self.env = dict(os.environ)
         self.env["CUTOVER_NETWORK"] = self.stack_network
         self.env["SKEIN_AGENT_PUBLIC_URL"] = PUBLIC_URL
@@ -557,8 +621,9 @@ class Cutover(unittest.TestCase):
 
         built = {}
         for service in SERVICES:
-            tag = "%s/%s:skein-%s" % (BUILD_REGISTRY, service, BUILD_TAG)
+            tag = "%s/%s:skein-%s" % (self.build_registry, service, BUILD_TAG)
             say("building %s from projects/%s" % (tag, service))
+            self.built_tags.append(tag)
             run(["docker", "build", "-t", tag, "projects/%s" % service], env=self.env)
             built[service] = inspect(tag, "image")["Id"]
 
@@ -617,20 +682,27 @@ class Cutover(unittest.TestCase):
         monitor = Monitor(answer)
         self.monitors.append(monitor)
         monitor.wait_line(lambda line: line.get("event") == "monitor_started", 60, "monitor_started")
-        monitor.wait_cursor(60)
+        cursor_anchor = monitor.wait_cursor(60)
         comment("c1")
         monitor.wait_line(lambda line: bool(monitor.delivered("c1")), DELIVERY_TIMEOUT_SECONDS, "delivery of c1")
-        token_before = monitor.token_on_disk()
-        cursor_before = monitor.cursor()
-        self.assertEqual(token_before, monitor.token)
-        self.assertIsNotNone(cursor_before)
-        say("monitor token saved, cursor %s" % cursor_before)
+        # The page that carried c1 is saved after it is handled: the cursor
+        # moves past the anchor.
+        monitor.wait_cursor_after(cursor_anchor, 30)
+        monitor.pause()
+        cursor_saved = monitor.cursor()
+        self.assertIsNotNone(cursor_saved)
+        self.assertNotEqual(cursor_saved, cursor_anchor)
+        self.assertEqual(monitor.token_on_disk(), monitor.token)
+        say("monitor paused with its token and the cursor past c1 %s" % cursor_saved)
+        # Past that cursor, while the monitor cannot poll and the release
+        # still runs.
+        comment("c2")
         volumes_before = self.volumes()
         say("volumes before the switch %s" % volumes_before)
 
         # ---- the switch ----
         say("switching to the built images")
-        self.env["SKEIN_REGISTRY"] = BUILD_REGISTRY
+        self.env["SKEIN_REGISTRY"] = self.build_registry
         self.env["SKEIN_VERSION"] = BUILD_TAG
         self.compose("up", "-d")
         self.wait_healthy(("skein-api", "skein-web", "skein-frontend"))
@@ -646,7 +718,6 @@ class Cutover(unittest.TestCase):
         self.assertEqual(volumes_after, volumes_before)
         self.assertTrue(volumes_after, "the project has no volume")
         self.check_frontend_runtime()
-        self.check_port_not_published_live()
 
         # ---- step 2 ----
         self.step(2, "MCP initialize, tools/list and DELETE through nginx")
@@ -672,68 +743,42 @@ class Cutover(unittest.TestCase):
         self.assertEqual(hashlib.sha256(body).hexdigest(), runner_sha.group(1))
         # The command itself, started again: the starter and the loader check
         # both digests and refuse a redirect; only then does the runner meet
-        # the lock of the running monitor.
-        again = subprocess.run(["sh", "-c", bootstrap], cwd="/tmp", stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, timeout=120)
-        self.assertTrue(again.stdout.strip(), "the command printed nothing; stderr: %s" % again.stderr[-500:])
-        last = json.loads(again.stdout.strip().splitlines()[-1])
-        say("the same command again: %s" % last)
-        self.assertEqual((last.get("event"), last.get("reason")), ("duplicate", "already_running"))
-        self.assertEqual(again.returncode, 0)
+        # the lock the paused monitor holds.
+        self.assert_second_start(bootstrap)
 
         # ---- step 4 ----
-        self.step(4, "the monitor of step 1 goes on from its saved cursor")
+        self.step(4, "the paused monitor resumes on the new stack from its saved cursor")
         self.assertIsNone(monitor.proc.poll(), "the monitor of step 1 has stopped")
         self.assertEqual(monitor.token_on_disk(), monitor.token)
-        comment("c2")
+        self.assertEqual(monitor.cursor(), cursor_saved, "the paused monitor's cursor changed")
+        self.assertEqual(monitor.delivered("c2"), [], "c2 was delivered while the monitor was paused")
+        monitor.resume()
         monitor.wait_line(lambda line: bool(monitor.delivered("c2")), DELIVERY_TIMEOUT_SECONDS, "delivery of c2")
+        monitor.wait_cursor_after(cursor_saved, 30)
         self.assertEqual(len(monitor.delivered("c1")), 1, "c1 was delivered again")
+        self.assertEqual(len(monitor.delivered("c2")), 1, "c2 was delivered more than once")
         self.assertEqual(monitor.cursor_resets(), 0)
         self.assertEqual(monitor.stop_lines(), [])
+        say("c2, made past the saved cursor while the monitor was paused, delivered once after the switch")
 
         # ---- step 5 ----
-        self.step(5, "Postgres stopped: 5xx, token and cursor kept, delivery resumes")
-        cursor = monitor.cursor()
-        assert cursor is not None
-        api = inspect(self.container("skein-api"))
-        self.compose("stop", "postgres")
-        query = urllib.parse.urlencode({"since_ts": cursor["ts"], "since_id": cursor["id"]})
-        deadline = time.monotonic() + 60
-        status = 0
-        while time.monotonic() < deadline:
-            status, _, _ = http_request("GET", "/agent/v1/notifications/poll?" + query,
-                                        {"X-Skein-Api-Key": monitor.token})
-            if status >= 500:
-                break
-            time.sleep(2)
-        say("a poll with the monitor token while Postgres is down: HTTP %d" % status)
-        self.assertGreaterEqual(status, 500)
-        self.assertLess(status, 600)
-        # The answer is skein-api's: the same container kept running.
-        api_now = inspect(api["Id"])
-        self.assertTrue(api_now["State"]["Running"])
-        self.assertEqual((api_now["State"]["StartedAt"], api_now["RestartCount"]),
-                         (api["State"]["StartedAt"], api["RestartCount"]))
-        # From here no poll can succeed, so the saved cursor must stay as it
-        # is. Two poll intervals of the runner at the ceiling of its backoff,
-        # so it has met the outage too.
-        cursor = monitor.cursor()
-        say("cursor during the outage %s" % cursor)
-        time.sleep(25)
-        self.assertIsNone(monitor.proc.poll(), "the monitor stopped while Postgres was down")
-        self.assertEqual(monitor.token_on_disk(), monitor.token)
-        self.assertEqual(monitor.cursor(), cursor)
-        self.assertEqual(monitor.stop_lines(), [])
-        retries = [line for line in list(monitor.stderr)
-                   if re.search(r"transient poll failure status=5[0-9][0-9];", line)]
-        self.assertTrue(retries, "the monitor met no 5xx; stderr tail: %s" % monitor.stderr[-10:])
-        say("the monitor retried after %d 5xx answers" % len(retries))
+        self.step(5, "Postgres stopped: skein-api's 500, token and cursor kept, delivery resumes")
+        self.outage_check(monitor)
+        cursor_outage = monitor.cursor()
+        # A comment made after Postgres is back, past the cursor the monitor
+        # kept through the outage, while it cannot poll.
+        monitor.pause()
+        self.assertEqual(monitor.cursor(), cursor_outage)
         self.compose("start", "postgres")
         self.wait_healthy(("postgres",))
         comment("c3")
+        monitor.resume()
         monitor.wait_line(lambda line: bool(monitor.delivered("c3")), DELIVERY_TIMEOUT_SECONDS, "delivery of c3")
+        self.assertEqual(len(monitor.delivered("c3")), 1, "c3 was delivered more than once")
+        self.assertEqual(len(monitor.delivered("c2")), 1, "c2 was delivered again")
         self.assertEqual(monitor.cursor_resets(), 0)
         self.assertEqual(monitor.token_on_disk(), monitor.token)
+        say("c3, made after the outage while the monitor was paused, delivered once")
 
         # ---- step 6 ----
         self.step(6, "heartbeat of a GET stream through nginx")
@@ -788,18 +833,26 @@ class Cutover(unittest.TestCase):
         self.assertIn(ipaddress.ip_address(address_after), self.subnet)
         self.assertNotEqual(address_after, address_before, "skein-api came back with the same address")
         budget = valid + RESOLVE_MARGIN_SECONDS
+        deadline = healthy_at + budget
+        last_error = ""
         while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                self.fail("MCP through nginx did not work within %d s after the recreation: %s"
+                          % (budget, last_error))
+            # Every request of the attempt is bounded by what is left of the budget.
+            mcp = Mcp(key, timeout=left)
             try:
-                mcp = Mcp(key)
                 mcp.initialize()
-                break
             except (AssertionError, OSError) as exc:
-                if time.monotonic() - healthy_at > budget:
-                    self.fail("MCP through nginx did not work within %d s after the recreation: %s"
-                              % (budget, exc))
-                time.sleep(1)
-        say("MCP through nginx works %.1f s after the recreation (budget %d s)"
-            % (time.monotonic() - healthy_at, budget))
+                last_error = str(exc)
+                time.sleep(min(1.0, max(deadline - time.monotonic(), 0)))
+                continue
+            recovered = time.monotonic() - healthy_at
+            break
+        say("MCP through nginx works %.1f s after the recreation (budget %d s)" % (recovered, budget))
+        self.assertLessEqual(recovered, budget, "MCP through nginx recovered after the budget")
+        mcp.timeout = 60
         mcp.delete()
         comment("c4")
         monitor.wait_line(lambda line: bool(monitor.delivered("c4")), DELIVERY_TIMEOUT_SECONDS, "delivery of c4")
@@ -844,24 +897,90 @@ class Cutover(unittest.TestCase):
 
     # ---- checks ----
 
+    def assert_second_start(self, bootstrap: str) -> None:
+        """The monitor command started a second time ends with
+        duplicate/already_running. On its time limit every process it started
+        is killed, as its own group."""
+        proc = subprocess.Popen(["sh", "-c", bootstrap], cwd="/tmp", stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            out, err = proc.communicate()
+            self.fail("the second start did not end within 120 s; stderr: %s" % err[-500:])
+        self.assertTrue(out.strip(), "the command printed nothing; stderr: %s" % err[-500:])
+        last = json.loads(out.strip().splitlines()[-1])
+        say("the same command again: %s" % last)
+        self.assertEqual((last.get("event"), last.get("reason")), ("duplicate", "already_running"))
+        self.assertEqual(proc.returncode, 0)
+
+    def outage_check(self, monitor: Monitor) -> None:
+        """Postgres stopped: through nginx a poll with the monitor's token gets
+        skein-api's own answer, a JSON 500 `internal_error` (never 401 or 403,
+        which would end the monitor), and the runner meets a 500 and keeps its
+        token and cursor. Postgres stays stopped; the caller starts it."""
+        mark = monitor.stderr_mark()
+        api = inspect(self.container("skein-api"))
+        self.compose("stop", "postgres")
+        cursor = monitor.cursor()
+        assert cursor is not None
+        query = urllib.parse.urlencode({"since_ts": cursor["ts"], "since_id": cursor["id"]})
+        deadline = time.monotonic() + 60
+        seen: list[str] = []
+        answer: dict[str, Any] | None = None
+        while answer is None:
+            status, headers, body = http_request("GET", "/agent/v1/notifications/poll?" + query,
+                                                 {"X-Skein-Api-Key": monitor.token})
+            seen.append(str(status))
+            self.assertNotIn(status, (401, 403), "a poll during the outage got HTTP %d: %s" % (status, body[:300]))
+            if status == 500 and (headers.get("Content-Type") or "").startswith("application/json"):
+                try:
+                    parsed = json.loads(body)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, dict) and parsed.get("error") == "internal_error":
+                    answer = parsed
+                    break
+            if time.monotonic() > deadline:
+                self.fail("no JSON 500 internal_error from skein-api within 60 s; statuses %s" % seen)
+            time.sleep(2)
+        say("a poll with the monitor token while Postgres is down: HTTP 500 %s (statuses seen %s)"
+            % (json.dumps(answer), seen))
+        # The answer is skein-api's: the same container kept running.
+        api_now = inspect(api["Id"])
+        self.assertTrue(api_now["State"]["Running"])
+        self.assertEqual((api_now["State"]["StartedAt"], api_now["RestartCount"]),
+                         (api["State"]["StartedAt"], api["RestartCount"]))
+        # From the first 500 on no poll can succeed: the cursor read now must
+        # stay. The runner retries on a 500 of its own after `mark`.
+        cursor = monitor.cursor()
+        retries = monitor.wait_stderr(mark, r"transient poll failure status=500;", 60, "retry after a 500")
+        say("cursor during the outage %s; the monitor retried after %d 500 answers" % (cursor, len(retries)))
+        refused = [line for line in list(monitor.stderr)[mark:] if re.search(r"status=40[13]\b", line)]
+        self.assertEqual(refused, [], "the monitor got 401/403 during the outage")
+        self.assertIsNone(monitor.proc.poll(), "the monitor stopped while Postgres was down")
+        self.assertEqual(monitor.token_on_disk(), monitor.token)
+        self.assertEqual(monitor.cursor(), cursor)
+        self.assertEqual(monitor.stop_lines(), [])
+
     def check_port_not_published(self) -> None:
-        """Port 5104 is published on the host by no service of the rendered
-        local and production compose files."""
+        """No service of the rendered local and production compose files
+        publishes port 5104 on the host or maps a host port to it."""
         placeholders = dict(self.env, POSTGRES_PASSWORD="placeholder", SKEIN_INTERNAL_SECRET="placeholder",
                             SKEIN_AGENT_PUBLIC_URL="https://mcp.example.com")
         for name in ("docker-compose.local.yml", "docker-compose.production.yml"):
             rendered = json.loads(run(["docker", "compose", "--env-file", "versions.env", "-f", name,
                                        "config", "--format", "json"], env=placeholders, capture=True))
             published = [(service, port) for service, spec in rendered["services"].items()
-                         for port in spec.get("ports") or [] if int(port.get("target", 0)) == MCP_PORT]
+                         for port in spec.get("ports") or []
+                         if int(port.get("target", 0)) == MCP_PORT
+                         or str(port.get("published", "")) == str(MCP_PORT)]
             self.assertEqual(published, [], "%s publishes %d: %s" % (name, MCP_PORT, published))
             say("%s publishes no port %d" % (name, MCP_PORT))
-
-    def check_port_not_published_live(self) -> None:
-        ports = inspect(self.container("skein-api"))["NetworkSettings"]["Ports"] or {}
-        bound = ports.get("%d/tcp" % MCP_PORT)
-        self.assertFalse(bound, "the running skein-api publishes %d: %s" % (MCP_PORT, bound))
-        say("the running skein-api publishes no port %d" % MCP_PORT)
 
     def check_frontend_runtime(self) -> None:
         info = inspect(self.container("skein-frontend"))
@@ -911,9 +1030,8 @@ class Cutover(unittest.TestCase):
         kept = [line for line in generated if line.split()[:1] in (["nameserver"], ["options"])]
         self.assertTrue([line for line in kept if line.startswith("nameserver")],
                         "no nameserver in the resolv.conf Docker wrote: %s" % generated)
-        resolv_dir = os.path.join(RESULTS_DIR, "cutover-dns")
-        os.makedirs(resolv_dir, exist_ok=True)
-        resolv_conf = os.path.join(resolv_dir, "resolv.conf")
+        os.makedirs(self.resolv_dir, exist_ok=True)
+        resolv_conf = os.path.join(self.resolv_dir, "resolv.conf")
         with open(resolv_conf, "w", encoding="utf-8") as f:
             f.write("\n".join(["search %s" % SEARCH_DOMAIN] + kept) + "\n")
         os.chmod(resolv_conf, 0o644)
@@ -922,8 +1040,8 @@ class Cutover(unittest.TestCase):
              "-v", "%s:/etc/resolv.conf:ro" % resolv_conf,
              "--user", "101:101", "--read-only", "--tmpfs", "/tmp", frontend_image])
 
-        def in_nginx(*args: str) -> str:
-            return run(["docker", "exec", self.search_nginx] + list(args), capture=True)
+        def in_nginx(*args: str, label: str = "") -> str:
+            return run(["docker", "exec", self.search_nginx] + list(args), capture=True, label=label)
 
         deadline = time.monotonic() + 120
         while True:
@@ -956,7 +1074,9 @@ class Cutover(unittest.TestCase):
                     "-H", "X-Skein-Api-Key: %s" % key]
             if session:
                 args += ["-H", "Mcp-Session-Id: %s" % session]
-            raw = in_nginx(*(args + ["--data-raw", json.dumps(body)]))
+            # The command carries the API key: a failure names the request only.
+            raw = in_nginx(*(args + ["--data-raw", json.dumps(body)]),
+                           label="curl POST /mcp %s in the search-domain nginx" % body.get("method"))
             head, _, payload = raw.replace("\r\n", "\n").partition("\n\n")
             return head, payload
 
@@ -982,6 +1102,9 @@ class Cutover(unittest.TestCase):
         run(["docker", "network", "disconnect", self.search_network, self.container("skein-web")])
         run(["docker", "network", "rm", self.search_network])
         self.created_networks.remove(self.search_network)
+        # The file served only this container; it is not a result of the run.
+        os.remove(resolv_conf)
+        os.rmdir(self.resolv_dir)
 
     def sigterm_check(self, key: str) -> None:
         api = self.container("skein-api")
@@ -1004,11 +1127,16 @@ class Cutover(unittest.TestCase):
         post.send(body[:10])
         time.sleep(2)
 
+        # The stream must still be open when the stop begins: its end then
+        # belongs to the stop, not to anything before it.
+        self.assertFalse(stream.ended.is_set(), "the GET stream ended before the stop: %s" % stream.outcome)
         started = time.monotonic()
         stopper = subprocess.Popen(self.compose_base + ["stop", "skein-api"], cwd=ROOT, env=self.env,
                                    stdout=sys.stderr, stderr=sys.stderr)
         self.assertTrue(stream.ended.wait(self.grace_seconds), "the GET stream was not closed")
-        say("GET stream closed %.1f s after the stop began" % (time.monotonic() - started))
+        say("GET stream ended %.1f s after the stop began: %s" % (stream.ended_at - started, stream.outcome))
+        self.assertGreaterEqual(stream.ended_at, started)
+        self.assertEqual(stream.outcome, "eof", "the GET stream did not end with a normal EOF")
         post.send(body[10:])
         response = post.getresponse()
         answer = response.read()
@@ -1042,26 +1170,49 @@ class Cutover(unittest.TestCase):
     # ---- teardown ----
 
     def teardown_all(self) -> None:
+        """Every cleanup action runs on its own. A resource that is already
+        gone counts as cleaned; any other failure is collected and raised at
+        the end (test_cutover only reports it when the test already failed)."""
+        failures: list[str] = []
+
+        def attempt(what: str, action: Callable[[], object]) -> None:
+            try:
+                action()
+            except Exception as exc:
+                failures.append("%s: %s" % (what, exc))
+
+        def docker(what: str, args: list[str], env: dict[str, str] | None = None) -> None:
+            result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True)
+            gone = re.search(r"(?i)no such|not found", result.stderr or "")
+            if result.returncode != 0 and not gone:
+                failures.append("%s exited with %d: %s" % (what, result.returncode, (result.stderr or "").strip()[-300:]))
+
         for monitor in self.monitors:
             if monitor.stderr:
                 say("monitor stderr tail: %s" % monitor.stderr[-15:])
-            monitor.kill()
-        if self.stack_network not in self.created_networks:
-            # Nothing of the stack was started: compose needs that network.
-            return
-        if len(self.steps) < 12:
-            self.compose("logs", "--no-color", "--tail", "60", *SERVICES, check=False)
-            if self.search_network in self.created_networks:
-                run(["docker", "logs", self.search_nginx], check=False)
-        subprocess.run(["docker", "rm", "-f", self.search_nginx, self.holder], cwd=ROOT,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        say("taking the stack down")
-        down = subprocess.run(self.compose_base + ["down", "-v", "--remove-orphans"], cwd=ROOT,
-                              env=self.env, stdout=sys.stderr, stderr=sys.stderr)
+            attempt("kill the monitor", monitor.kill)
+        if self.stack_network in self.created_networks:
+            if len(self.steps) < 12:
+                attempt("stack logs", lambda: self.compose("logs", "--no-color", "--tail", "60", *SERVICES,
+                                                           check=False))
+                if self.search_network in self.created_networks:
+                    attempt("search-domain nginx logs",
+                            lambda: run(["docker", "logs", self.search_nginx], check=False))
+            for name in (self.search_nginx, self.holder):
+                docker("docker rm -f %s" % name, ["docker", "rm", "-f", name])
+            say("taking the stack down")
+            docker("docker compose down", self.compose_base + ["down", "-v", "--remove-orphans"], env=self.env)
         for network in reversed(self.created_networks):
-            subprocess.run(["docker", "network", "rm", network], cwd=ROOT, stdout=sys.stderr, stderr=sys.stderr)
-        if down.returncode != 0:
-            raise RuntimeError("docker compose down exited with %d" % down.returncode)
+            docker("docker network rm %s" % network, ["docker", "network", "rm", network])
+        for tag in self.built_tags:
+            docker("docker rmi %s" % tag, ["docker", "rmi", tag])
+        resolv_conf = os.path.join(self.resolv_dir, "resolv.conf")
+        for path, remove in ((resolv_conf, os.remove), (self.resolv_dir, os.rmdir)):
+            if os.path.exists(path):
+                attempt("remove %s" % path, lambda p=path, r=remove: r(p))
+        if failures:
+            raise RuntimeError("teardown: %s" % "; ".join(failures))
 
 
 if __name__ == "__main__":

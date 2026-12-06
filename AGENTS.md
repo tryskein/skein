@@ -169,7 +169,10 @@ through a search domain, the graceful stop of skein-api and the loss of
 visibility. Its twelve steps are one ordered test, so the only narrowing is
 the file itself, `cutover_test.py`; a run in which not every step executed is
 red. It keeps the broker room of the profile's defaults (9 CPUs and 12 GiB):
-it builds the same three images as e2e. `progon skein e2e` also returns the
+it builds the same three images as e2e. A run is bounded by
+`test_timeout_seconds` of the profile's `[defaults]` (3500 s); it prints a
+`cutover: step N: …` line on stderr when each step begins, so the test output
+of a red run shows the step it stopped in. `progon skein e2e` also returns the
 Playwright JSON report (`results.json`) in the run's results, red or green; a
 harness that leaves no report fails the wrapper.
 
