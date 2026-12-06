@@ -170,17 +170,40 @@ RUNNER_ARGS=(node scripts/browser-test.mjs e2e)
 # browsers inside it: they starve each other, scenarios time out on their
 # preconditions and the runner is OOM-killed. So the number of workers is the
 # `cpus` of e2e-runner in docker-compose.e2e.yml, the one place both come
-# from (whole CPUs, at least one). A --workers / -j of the caller after `--`
-# replaces it.
+# from (whole CPUs, at least one). A worker count of the caller after `--`
+# replaces it: `--workers N`, `--workers=N`, `-j N` or `-jN`, where N is a
+# number or a percentage. An argument right after an option that requires a
+# value (`-g -j4` greps for "-j4") is that option's value, not a flag: the
+# options of `playwright test` that require one, as its CLI declares them.
 CALLER_WORKERS=""
+VALUE_OPTIONS=" --add-reporter --browser -c --config --global-timeout -g --grep -G --grep-invert --last-failed-file --max-failures --output --project --repeat-each --reporter --retries --run-agents --shard --test-list --test-list-invert --timeout --trace --tsconfig --ui-host --ui-port --update-source-method "
+WORKER_COUNT_RE='^[0-9]+%?$'
+PREV=""
 for arg in ${PASSTHROUGH[@]+"${PASSTHROUGH[@]}"}; do
-  case "$arg" in
-    --workers|--workers=*|-j|-j*) CALLER_WORKERS=1 ;;
+  if [[ "$VALUE_OPTIONS" == *" $PREV "* ]]; then
+    PREV=""
+    continue
+  fi
+  case "$PREV" in
+    --workers|-j)
+      if [[ "$arg" =~ $WORKER_COUNT_RE ]]; then CALLER_WORKERS=1; fi ;;
   esac
+  case "$arg" in
+    --workers=*)
+      if [[ "${arg#--workers=}" =~ $WORKER_COUNT_RE ]]; then CALLER_WORKERS=1; fi ;;
+    -j?*)
+      if [[ "${arg#-j}" =~ $WORKER_COUNT_RE ]]; then CALLER_WORKERS=1; fi ;;
+  esac
+  PREV="$arg"
 done
 WORKER_ARGS=()
 if [ -z "$CALLER_WORKERS" ]; then
-  RUNNER_CPUS="$("${COMPOSE[@]}" --profile runner config e2e-runner | sed -n 's/^    cpus: \([0-9][0-9.]*\)$/\1/p')"
+  if ! RUNNER_CONFIG="$("${COMPOSE[@]}" --profile runner config e2e-runner 2>&1)"; then
+    echo "✗ docker compose config of e2e-runner failed — the number of Playwright workers comes from its cpus:"
+    echo "$RUNNER_CONFIG"
+    exit 1
+  fi
+  RUNNER_CPUS="$(printf '%s\n' "$RUNNER_CONFIG" | sed -n 's/^    cpus: \([0-9][0-9.]*\)$/\1/p')"
   if [ -z "$RUNNER_CPUS" ]; then
     echo "✗ e2e-runner in docker-compose.e2e.yml has no cpus limit — the number of Playwright workers comes from it"
     exit 1
