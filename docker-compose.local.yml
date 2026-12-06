@@ -2,8 +2,9 @@
 # published images.
 #
 # Brings up: Postgres 18, Valkey (Redis-compatible), NATS, Garage (S3), skein-api (Go), skein-web
-# (.NET BFF — internal), skein-frontend (nginx serving the SPA and
-# reverse-proxying /api, /hub, /oauth2 to skein-web). Only skein-frontend,
+# (.NET BFF — internal), skein-frontend (nginx serving the SPA,
+# reverse-proxying /api, /hub, /oauth2 to skein-web and /mcp, /agent/v1 and the
+# OAuth discovery documents to skein-api's MCP listener). Only skein-frontend,
 # the public REST API port of skein-api and Garage's S3 port are published, all
 # on 127.0.0.1 — the rest sit on the internal network. Nothing is built: the three services are pulled from
 # ghcr.io/tryskein at the release pinned in versions.env.
@@ -119,11 +120,18 @@ services:
     restart: unless-stopped
 
   # ------------------ skein-api (Go) ------------------
-  # Internal only — never exposed on host. skein-web reverse-proxies to it.
+  # Its main port (5100) is internal: skein-web reverse-proxies the browser's
+  # API to it. The MCP listener (5104: /mcp, /agent/v1, the OAuth discovery
+  # documents) is internal too: skein-frontend nginx reverse-proxies to it.
+  # Only the public REST API port is published, below.
   skein-api:
     image: ${SKEIN_REGISTRY:-ghcr.io/tryskein}/skein-api:skein-${SKEIN_VERSION:?set SKEIN_VERSION (run with --env-file versions.env)}
     environment:
       PORT: "5100"
+      # The MCP listener. nginx of the skein-frontend image sends the
+      # programmatic paths to skein-api:5104, so the value stays 5104; it is
+      # not published on the host.
+      SKEIN_MCP_PORT: "5104"
       SERVICE_NAME: skein-api
       ENVIRONMENT: development
       LOG_LEVEL: debug
@@ -196,7 +204,7 @@ services:
       SKEIN_VAPID_SUBJECT: ${SKEIN_VAPID_SUBJECT:-mailto:admin@skein.local}
       # Public base URL agents use to reach /agent/v1 (task-monitor bootstrap).
       # Required by config.Load(); locally that's the host entrypoint
-      # (skein-frontend nginx → skein-web → skein-api).
+      # (skein-frontend nginx → skein-api's MCP listener).
       SKEIN_AGENT_PUBLIC_URL: ${SKEIN_AGENT_PUBLIC_URL:-http://localhost:8080}
       # sk-304 — `authorization_servers` of the RFC 9728 protected-resource
       # metadata document served on /.well-known/oauth-protected-resource[/mcp].
@@ -247,14 +255,18 @@ services:
   # Independent SPA artefact — separated from skein-web in May 2026 so
   # frontend-only changes (CSS, copy fixes, A/B tests) do not roll the BFF
   # and disrupt live SignalR sessions. nginx serves the built bundle
-  # plus path-routes /api/*, /hub, /oauth2/* to skein-web. The host-
-  # exposed entrypoint of the whole stack.
+  # plus path-routes /api/*, /hub, /oauth2/* to skein-web and /mcp,
+  # /agent/v1 and the OAuth discovery documents to skein-api:5104. The host-
+  # exposed entrypoint of the whole stack. nginx resolves both names when it
+  # starts, so it waits for both services.
   skein-frontend:
     image: ${SKEIN_REGISTRY:-ghcr.io/tryskein}/skein-frontend:skein-${SKEIN_VERSION:?set SKEIN_VERSION (run with --env-file versions.env)}
     ports:
       # Loopback only: the stack has a known admin password.
       - "127.0.0.1:8080:5102"
     depends_on:
+      skein-api:
+        condition: service_healthy
       skein-web:
         condition: service_healthy
     healthcheck:

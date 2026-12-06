@@ -1,9 +1,10 @@
 # docker-compose.e2e.yml — throwaway LIVE stack for the e2e level (sk-442).
 #
 # The whole product the way a user reaches it: skein-frontend (nginx: SPA +
-# /api, /hub, /mcp → skein-web) → skein-web (.NET BFF: cookie session,
+# /api, /hub → skein-web; /mcp, /agent/v1 and the OAuth discovery documents →
+# skein-api's MCP listener on 5104) → skein-web (.NET BFF: cookie session,
 # SignalR hub, proxy of the browser's /api/v1 to skein-api's /ui/v1) →
-# skein-api (Go: REST, migrations at start, NATS outbox) + Postgres, Redis,
+# skein-api (Go: REST, MCP, migrations at start, NATS outbox) + Postgres, Redis,
 # NATS, Garage (S3). Playwright runs in the `e2e-runner` container on the same
 # network against http://skein-frontend:5102. API clients reach the public REST
 # API the way they do in an installation: straight at skein-api's public port,
@@ -101,6 +102,9 @@ services:
         exec /app/server
     environment:
       PORT: "5100"
+      # The MCP listener; nginx of the skein-frontend image sends the
+      # programmatic paths to skein-api:5104.
+      SKEIN_MCP_PORT: "5104"
       SERVICE_NAME: skein-api
       ENVIRONMENT: development
       LOG_LEVEL: info
@@ -171,6 +175,11 @@ services:
     cpus: 0.5
     mem_limit: 256m
     image: ${E2E_FRONTEND_IMAGE:?E2E_FRONTEND_IMAGE is not set - run scripts/e2e-test.sh}
+    # nginx resolves skein-api when it starts (its MCP upstream); the name
+    # exists once the container runs, and the MCP port is bound before /ready.
+    depends_on:
+      skein-api:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:5102/healthz || exit 1"]
       interval: 2s

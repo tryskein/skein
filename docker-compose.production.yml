@@ -305,6 +305,8 @@ services:
   # Business logic, the internal REST API of the web UI (/ui/v1) and MCP.
   # Applies database migrations before it opens its ports, so the first start
   # takes longer. Its main port (5100) is internal and never published. The
+  # MCP listener (5104: /mcp, /agent/v1, the OAuth discovery documents) is
+  # internal too: skein-frontend nginx forwards those paths to it. The
   # public REST API (/api/v1, authenticated by an API key) is a separate server
   # on SKEIN_PUBLIC_API_PORT (default 5103), published on SKEIN_BIND_ADDRESS
   # for the TLS reverse proxy, on a host name of its own (INSTALL.md).
@@ -314,6 +316,9 @@ services:
     environment:
       # Fixed by this file: where the other containers are.
       PORT: "5100"
+      # The MCP listener. nginx of the skein-frontend image sends the
+      # programmatic paths to skein-api:5104, so the value stays 5104.
+      SKEIN_MCP_PORT: "5104"
       DATABASE_URL: postgres://skein:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/skein?sslmode=disable
       NATS_URL: nats://nats:4222
       # Required.
@@ -467,7 +472,6 @@ services:
       SKEIN_ALLOWED_HOSTS:
       SKEIN_API_STARTUP_TIMEOUT_SECONDS:
       SKEIN_MCP_URL:
-      SKEIN_MCP_UPSTREAM_HEADERS_TIMEOUT_SECONDS:
       # Browser session lifetimes in whole hours: without a request, and from
       # sign-in. Unset keeps the defaults of skein-web.
       SKEIN_SESSION_IDLE_TIMEOUT_HOURS:
@@ -497,14 +501,18 @@ services:
     logging: *logging
 
   # ------------------ skein-frontend (nginx + web UI) ------------------
-  # The entry point of the web UI, MCP and agents. Serves the UI and forwards
-  # /api, /hub, /mcp and the agent paths to skein-web. Plain HTTP: put a TLS reverse proxy in front of
+  # The entry point of the web UI, MCP and agents. Serves the UI, forwards
+  # /api and /hub to skein-web, and /mcp, the agent paths and the OAuth
+  # discovery documents to skein-api:5104. nginx resolves both names when it
+  # starts, so it waits for both services. Plain HTTP: put a TLS reverse proxy in front of
   # it (INSTALL.md, section 2). Reads no environment variables.
   skein-frontend:
     image: ${SKEIN_REGISTRY:-ghcr.io/tryskein}/skein-frontend:skein-${SKEIN_VERSION:?set SKEIN_VERSION in .env}
     ports:
       - "${SKEIN_BIND_ADDRESS:-127.0.0.1}:${SKEIN_HTTP_PORT:-8080}:5102"
     depends_on:
+      skein-api:
+        condition: service_healthy
       skein-web:
         condition: service_healthy
     healthcheck:

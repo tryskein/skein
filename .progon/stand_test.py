@@ -178,8 +178,8 @@ class Stand(unittest.TestCase):
     def wait_mcp(self, compose: list[str], env: dict[str, str]) -> None:
         # Healthy services answer /healthz, which checks none of their
         # dependencies. The stand is for MCP clients, so it is ready only when
-        # the MCP endpoint of the entry point (frontend nginx -> skein-web ->
-        # skein-api) answers: without an API key that answer is 401.
+        # the MCP endpoint of the entry point (frontend nginx -> the MCP
+        # listener of skein-api) answers: without an API key that answer is 401.
         deadline = time.monotonic() + MCP_TIMEOUT_SECONDS
         probe = compose + [
             "exec", "-T", "skein-frontend",
