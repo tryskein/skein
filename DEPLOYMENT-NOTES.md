@@ -976,9 +976,12 @@ images of both services.
 ## 5. Bundled Garage v2.4.1 → v2.5.0: no way back to the older image
 
 **Required:** treat the Garage upgrade as forward-only. Before you start the
-`garage` service on `dxflrs/garage:v2.5.0` for the first time, take a backup
-of the `garage-data` volume and test-restore it. Never set `GARAGE_IMAGE` (or
-an older compose file) back to v2.4.1 on a volume that v2.5.0 has opened.
+`garage` service on v2.5.0 or any later image for the first time, take a
+backup of the `garage-data` volume and test-restore it. This applies as well
+to a direct upgrade from v2.4.1 to the currently bundled v2.6.0: it crosses
+the same boundary without ever running v2.5.0. Never set `GARAGE_IMAGE` (or
+an older compose file) back to v2.4.1 on a volume that v2.5.0 or later has
+opened. The release notes of v2.6.0 add no new boundary of their own.
 
 **Why.** The release notes of
 [Garage v2.5.0](https://git.deuxfleurs.fr/Deuxfleurs/garage/releases/tag/v2.5.0)
@@ -997,7 +1000,7 @@ check the copy by restoring it into a scratch installation — the commands are
 in [INSTALL.md](INSTALL.md), section 8, point 6 (Backups and Restore). Then
 pull and start the new image. If the upgrade goes wrong, restore that copy
 with the store stopped and start the v2.4.1 image on the restored volume;
-do not start v2.4.1 on the volume v2.5.0 has used.
+do not start v2.4.1 on the volume v2.5.0 or later has used.
 
 ---
 
@@ -1144,16 +1147,19 @@ Kubernetes example already mounts `/tmp` as a writable volume.
 ## 7. Bundled Valkey 9.1 → 9.2: no way back to the older image
 
 **Required:** treat the Valkey upgrade as forward-only. Once `redis` runs on
-`valkey/valkey:9.2.1-alpine`, do not start a 9.1 image on its `redis-data`
-volume (in Kubernetes, the volume of the `redis` StatefulSet of
-`deploy/kubernetes/optional-dependencies/redis.yaml`).
+`valkey/valkey:9.2.1-alpine`, do not start a 9.1 image on its data: the
+`redis-data` volume in Compose; in Kubernetes, the PVC `data-skein-redis-0` of
+the `skein-redis` StatefulSet (claim template `data`) of
+`deploy/kubernetes/optional-dependencies/redis.yaml`.
 
 **Why.** Valkey 9.2 writes RDB format version 81; Valkey 9.1.3 reads at most
 version 80 (`RDB_VERSION` in `src/rdb.h` of both releases) and refuses a newer
 file at load ("Can't handle RDB format version 81"). The bundled `redis`
-service runs with `--appendonly yes`, and the AOF base it rewrites carries an
-RDB preamble in that format, so after the first save or rewrite under 9.2 an
-older image cannot load the volume and does not start.
+service and the Kubernetes example run with `--appendonly yes`, so at start
+Valkey loads the AOF, not `dump.rdb`. The AOF base file carries an RDB
+preamble; once 9.2 creates or rewrites that base (an AOF rewrite, automatic or
+`BGREWRITEAOF`), 9.1 cannot load it and does not start. When that happens is
+not under your control, so plan for it from the first start of 9.2.
 
 The volume holds the session store, the cookie-encryption key ring, the login
 throttle and the SignalR backplane of skein-web (skein-web
@@ -1161,6 +1167,11 @@ throttle and the SignalR backplane of skein-web (skein-web
 project data, but losing the key ring signs every user out and invalidates
 every cookie the old keys protected.
 
-**How.** Upgrade as usual. To go back to 9.1 anyway: stop `redis`, remove the
-`redis-data` volume, start the 9.1 image on an empty volume, and expect every
-user to sign in again.
+**How.** Upgrade as usual. To go back to 9.1 anyway, start the 9.1 image on
+empty storage and expect every user to sign in again:
+
+- Compose: stop `redis`, remove the `redis-data` volume, set the 9.1 image and
+  start `redis`.
+- Kubernetes: scale the `skein-redis` StatefulSet to 0, delete the PVC
+  `data-skein-redis-0`, set the 9.1 image in the StatefulSet and scale it back
+  to 1; the claim template creates a new, empty PVC.
