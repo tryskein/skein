@@ -106,7 +106,7 @@ and never printed:
 secrets="$(mktemp -d)"      # mode 700; removed in step 6
 curl -sS -o /dev/null -w 'login %{http_code}\n' -c "$secrets/cookies" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"admin@test.com","password":"qwerty12"}' \
+  -d '{"email":"admin@test.com","password":"qwerty12qwerty"}' \
   http://127.0.0.1:18080/api/auth/login                           # login 200
 curl -sS -o "$secrets/key.json" -w 'key %{http_code}\n' -b "$secrets/cookies" \
   -H 'Content-Type: application/json' \

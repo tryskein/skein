@@ -27,7 +27,7 @@
 #   docker compose --env-file versions.env -f docker-compose.local.yml \
 #     -f docker-compose.local.build.yml up -d --build
 #
-# The dev passwords ("qwerty12") and unsealed credentials are intentional —
+# The dev passwords ("qwerty12", "qwerty12qwerty") and unsealed credentials are intentional —
 # local-only secrets in *.local.yml files are acceptable.
 
 name: skein-local
@@ -146,7 +146,7 @@ services:
       # Local-only dev secrets in *.local.yml are acceptable.
       SKEIN_INTERNAL_SECRET: local-dev-internal-secret-change-me-32chars-min
       SKEIN_INITIAL_ADMIN_EMAIL: admin@test.com
-      SKEIN_INITIAL_ADMIN_PASSWORD: qwerty12
+      SKEIN_INITIAL_ADMIN_PASSWORD: qwerty12qwerty
       SKEIN_INITIAL_ADMIN_USERNAME: admin
       SKEIN_INITIAL_ADMIN_NAME: Administrator
       # sk-674.18 — installation settings, written out so the local stack

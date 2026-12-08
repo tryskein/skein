@@ -91,7 +91,7 @@ docker compose --env-file versions.env -f docker-compose.local.yml up -d
 ```
 
 Open <http://localhost:8080> and log in as `admin@test.com` with the password
-`qwerty12`. These are local values: the stack listens on `127.0.0.1` only, and
+`qwerty12qwerty`. These are local values: the stack listens on `127.0.0.1` only, and
 you must never use them on a server.
 
 ### Build from source

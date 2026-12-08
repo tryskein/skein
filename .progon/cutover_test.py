@@ -121,7 +121,7 @@ RESULTS_DIR = "/work/results"
 SHUTDOWN_TIMEOUT_SECONDS = 25
 TEARDOWN_CEILING_SECONDS = 10
 
-ADMIN = {"email": "admin@test.com", "password": "qwerty12"}
+ADMIN = {"email": "admin@test.com", "password": "qwerty12qwerty"}
 USER_PASSWORD = "Cutover-Live-Check-9!"
 
 HEALTH_TIMEOUT_SECONDS = 900

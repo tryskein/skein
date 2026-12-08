@@ -34,7 +34,7 @@
 # at startup), so the former Authentication__Mode / Authentication__Hybrid have
 # no place here.
 #
-# Dev passwords ("qwerty12", the Garage dev key) are intentional local-only secrets
+# Dev passwords ("qwerty12", "qwerty12qwerty", the Garage dev key) are intentional local-only secrets
 # (acceptable in test/local compose files).
 
 name: skein-e2e
@@ -114,7 +114,7 @@ services:
       NATS_URL: nats://nats:4222
       SKEIN_INTERNAL_SECRET: e2e-internal-secret-change-me-32chars-minimum
       SKEIN_INITIAL_ADMIN_EMAIL: admin@test.com
-      SKEIN_INITIAL_ADMIN_PASSWORD: qwerty12
+      SKEIN_INITIAL_ADMIN_PASSWORD: qwerty12qwerty
       SKEIN_INITIAL_ADMIN_USERNAME: admin
       SKEIN_INITIAL_ADMIN_NAME: Administrator
       # Key and bucket are created by Garage from the same values

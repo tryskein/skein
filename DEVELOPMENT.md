@@ -219,7 +219,7 @@ daemon host; the published ports are on the daemon host (from a devcontainer
 on Docker Desktop that is usually `host.docker.internal`).
 
 Seeded admin (from `SKEIN_INITIAL_ADMIN_*` in `docker-compose.local.yml`):
-email **`admin@test.com`**, password **`qwerty12`**. It is created only when
+email **`admin@test.com`**, password **`qwerty12qwerty`**. It is created only when
 the users table is empty, i.e. on a fresh `postgres-data` volume. An API key
 for MCP is created in the UI (settings → API keys).
 

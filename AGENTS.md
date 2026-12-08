@@ -30,7 +30,7 @@ docker compose --env-file versions.env -f docker-compose.local.yml up -d
 # built from projects/* with a Vite dev server (development only):
 docker compose --env-file versions.env -f docker-compose.local.yml \
   -f docker-compose.local.build.yml up -d --build
-# UI:  http://localhost:8080   (seeded admin: admin@test.com / qwerty12)
+# UI:  http://localhost:8080   (seeded admin: admin@test.com / qwerty12qwerty)
 # MCP: http://localhost:8080/mcp  (header X-Skein-Api-Key: ska_...)
 # Public REST API: http://localhost:5103/api/v1  (same key; spec: /api/v1/openapi.json)
 ```
