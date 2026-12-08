@@ -27,14 +27,14 @@
 # replication_factor = 1 (single node). It cannot be changed after the first start.
 # Garage has no web console and no admin API here (no [admin] block).
 #
-# v2.5.0 cannot be rolled back: a volume it has opened must not be started on
-# an older Garage image (DEPLOYMENT-NOTES.md, section 5).
+# Since v2.5.0 Garage cannot be rolled back: a volume it has opened must not be
+# started on an older Garage image (DEPLOYMENT-NOTES.md, section 5).
 
 services:
   garage:
     cpus: 0.5
     mem_limit: 512m
-    image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
       GARAGE_RPC_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"

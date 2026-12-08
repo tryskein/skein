@@ -1138,3 +1138,29 @@ must stay writable.
 **Why.** At start the image writes the nginx upstream of the MCP listener to
 `/tmp/skein-nginx/mcp-upstream.conf`; without it nginx does not start. The
 Kubernetes example already mounts `/tmp` as a writable volume.
+
+---
+
+## 7. Bundled Valkey 9.1 → 9.2: no way back to the older image
+
+**Required:** treat the Valkey upgrade as forward-only. Once `redis` runs on
+`valkey/valkey:9.2.1-alpine`, do not start a 9.1 image on its `redis-data`
+volume (in Kubernetes, the volume of the `redis` StatefulSet of
+`deploy/kubernetes/optional-dependencies/redis.yaml`).
+
+**Why.** Valkey 9.2 writes RDB format version 81; Valkey 9.1.3 reads at most
+version 80 (`RDB_VERSION` in `src/rdb.h` of both releases) and refuses a newer
+file at load ("Can't handle RDB format version 81"). The bundled `redis`
+service runs with `--appendonly yes`, and the AOF base it rewrites carries an
+RDB preamble in that format, so after the first save or rewrite under 9.2 an
+older image cannot load the volume and does not start.
+
+The volume holds the session store, the cookie-encryption key ring, the login
+throttle and the SignalR backplane of skein-web (skein-web
+`docs/env-reference.md`, `REDIS_URL`). Nothing in it is the only copy of
+project data, but losing the key ring signs every user out and invalidates
+every cookie the old keys protected.
+
+**How.** Upgrade as usual. To go back to 9.1 anyway: stop `redis`, remove the
+`redis-data` volume, start the 9.1 image on an empty volume, and expect every
+user to sign in again.

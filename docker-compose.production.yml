@@ -62,7 +62,7 @@ services:
   # non-ASCII search, ILIKE and lower() silently stop working. It can only be
   # chosen when the volume is first initialised — see DEPLOYMENT-NOTES.md §1.
   postgres:
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}
     environment:
       POSTGRES_USER: skein
       POSTGRES_DB: skein
@@ -89,8 +89,10 @@ services:
   # so the service keeps the name `redis` and the REDIS_URL variable.
   # Sessions, the cookie-encryption key ring, the login throttle and the
   # SignalR backplane. AOF persistence: a restart must not sign everyone out.
+  # Since 9.2 a volume Valkey has written must not be started on an older image
+  # (DEPLOYMENT-NOTES.md, section 7).
   redis:
-    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     command: ["valkey-server", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
@@ -132,9 +134,9 @@ services:
   # its S3 port (3900) must be reachable from them: published on 127.0.0.1 for the
   # TLS reverse proxy, which serves it under S3_PUBLIC_URL. The RPC port (3901) is
   # never published.
-  # Image: the official one, pinned by digest (v2.5.0). v2.5.0 cannot be rolled
-  # back: a volume it has opened must not be started on an older Garage image
-  # (DEPLOYMENT-NOTES.md, section 5). It holds a single binary
+  # Image: the official one, pinned by digest (v2.6.0). Since v2.5.0 Garage
+  # cannot be rolled back: a volume it has opened must not be started on an
+  # older Garage image (DEPLOYMENT-NOTES.md, section 5). It holds a single binary
   # and no shell, so there is no init sidecar: `--single-node --default-bucket`
   # make Garage itself apply a one-node layout, create the access key
   # S3_ACCESS_KEY / S3_SECRET_KEY (the fixed key skein-api signs with), create the
@@ -153,7 +155,7 @@ services:
   # no shell, so the check runs in the (already pinned) Valkey image.
   garage-settings-check:
     profiles: ["garage"]
-    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     entrypoint: ["/bin/sh", "-c"]
     environment:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-}
@@ -173,7 +175,7 @@ services:
 
   garage:
     profiles: ["garage"]
-    image: ${GARAGE_IMAGE:-dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5}
+    image: ${GARAGE_IMAGE:-dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013}
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     depends_on:
       garage-settings-check:

@@ -53,7 +53,7 @@ services:
     # below (config `postgres-extensions`) runs CREATE EXTENSION at the first
     # start of an empty volume, under the postgres superuser. In production the
     # PostgreSQL operator or provisioning step must run the equivalent.
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}
     environment:
       POSTGRES_USER: skein
       POSTGRES_PASSWORD: qwerty12
@@ -94,7 +94,7 @@ services:
   # Will host session storage in R5 (auth) and caching for skein-web.
   # Internal-only.
   redis:
-    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
