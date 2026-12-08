@@ -121,9 +121,9 @@ The BFF between the browser and `skein-api`. It does not serve the SPA.
 ### `skein-frontend` (React)
 
 React 18 + TypeScript, Vite, Mantine, TanStack Query, `@microsoft/signalr`.
-`npm run build` produces a static bundle that is baked into an
-`nginx-unprivileged` image. It is a separate image from `skein-web` on purpose:
-a frontend release does not restart the BFF or drop live SignalR connections,
+`npm run build` produces a static bundle that is baked into an `nginx` image
+that runs as a non-root user. It is a separate image from `skein-web` on
+purpose: a frontend release does not restart the BFF or drop live SignalR connections,
 and the "new version available" banner tracks the SPA version alone.
 
 ## High-level diagram
