@@ -261,6 +261,30 @@ advisory lock, so one applies them and the others see nothing to do.
   controller, as for skein-web. The request limit per key is counted in each
   replica: with two replicas a key gets up to twice
   `SKEIN_PUBLIC_API_RATE_LIMIT_PER_MINUTE`.
+- **Importing a task tree from a file through the public API.** The import
+  address is `https://<public API host>/api/v1/imports` (with
+  `/api/v1/imports/uploads` and `/api/v1/imports/retry` beside it); it is the
+  only route that accepts a body larger than 1 MiB, a `multipart/form-data`
+  request carrying the manifest file. The example manifests set no body size
+  on the public API host:
+  - **ingress-nginx** then refuses bodies over 1 MiB with 413 (its default
+    `proxy-body-size`, unless the controller's ConfigMap sets another). For multipart imports of larger files, set the
+    annotation `nginx.ingress.kubernetes.io/proxy-body-size` to at least the
+    import file limit plus a margin for the form, either on the
+    `skein-public-api` Ingress or on a separate Ingress for the path
+    `/api/v1/imports` on the same host; skein-api itself still refuses bodies
+    over 1 MiB on every other route. Do not let a short client-body timeout of
+    the controller cut a slow upload.
+  - **Cilium Gateway** (`skein-public-api` HTTPRoute): Skein has not verified
+    the request-body limit Cilium's Envoy applies on this route. Check it in
+    the documentation of the person's Cilium version, and test a multipart
+    import above 1 MiB after B4.
+  Without a raised limit, scripts import by upload instead: they ask
+  `/api/v1/imports/uploads` for a form, send the file straight to the object
+  store (whose service must already accept large bodies, see the object
+  storage row of B2) and call `/api/v1/imports` with a small JSON body, which passes any
+  edge. The operations, the file limit and the other limits are in the
+  skein-api [public API reference](https://github.com/tryskein/skein-api/blob/main/docs/public-api.md).
 - **Replicas of skein-web and `/hub`.** The example runs **two** replicas.
   SignalR keeps connection state in the pod that answered negotiation, so all
   requests of that connection must reach the same pod. Cookie affinity on
@@ -556,6 +580,22 @@ apart from switching the API off, the application does not restrict that.
     port 5103 (firewall);
   - **no proxy at all** in front of the published port: set it empty
     (`SKEIN_PUBLIC_API_TRUSTED_PROXIES=`) so clients cannot forge the header.
+- **Importing a task tree from a file.** The import address is
+  `https://<api host>/api/v1/imports` (with `/api/v1/imports/uploads` and
+  `/api/v1/imports/retry` beside it). It is the only route of the public API
+  that accepts a body larger than 1 MiB: a `multipart/form-data` request
+  carrying the manifest file. The compose stack puts nothing in front of port
+  5103, so the only body limit on that route is the one of the person's TLS
+  proxy. nginx refuses bodies over 1 MiB by default (`client_max_body_size`
+  1m, answer 413): in the API site, raise it for `location /api/v1/imports` to
+  at least the import file limit plus a margin for the form, and do not let a
+  short body timeout cut a slow upload. Another proxy: check its request-body
+  limit the same way. If the limit is not raised, scripts can still import
+  files of any allowed size by upload: they ask `/api/v1/imports/uploads` for a
+  form, send the file straight to the object store (group F) and then call
+  `/api/v1/imports` with a small JSON body. The operations, the file limit
+  and the other limits are in the skein-api
+  [public API reference](https://github.com/tryskein/skein-api/blob/main/docs/public-api.md).
 - Not wanted at all: `SKEIN_PUBLIC_API_ENABLED=false`, and no site for it.
 - Limits: `SKEIN_PUBLIC_API_RATE_LIMIT_PER_MINUTE` (requests per key, default
   100) and `SKEIN_PUBLIC_API_AUTH_FAILURES_PER_MINUTE` (failed authentications

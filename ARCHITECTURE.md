@@ -204,6 +204,27 @@ direct peer; `X-Forwarded-For` / `X-Real-IP` count only from the proxies the
 installation declares as trusted. The OpenAPI document of this surface is
 served by the instance at `/api/v1/openapi.json`.
 
+Every route of the public port takes JSON bodies of at most 1 MiB, except the
+import route `POST /api/v1/imports`: it also takes `multipart/form-data` with
+the manifest file, up to the import file limit plus the envelope, with a
+body-read time of its own. Two ways bring a file in:
+
+```
+multipart:  client ──POST /api/v1/imports (file + parameters)──► edge ──► skein-api public port
+by upload:  client ──POST /api/v1/imports/uploads (JSON)──► edge ──► skein-api public port
+              ◄── uploadId + presigned POST form
+            client ──POST form + file──► object storage (directly, not through the API edge)
+            client ──POST /api/v1/imports {uploadId, …} (JSON)──► edge ──► skein-api public port
+```
+
+`POST /api/v1/imports/retry` repeats an import by project and import id. The
+multipart way needs an edge that lets the whole file through; the upload way
+sends only small JSON bodies through the API edge, so it works behind any
+edge with the default 1 MiB limit. The edge settings per deployment are in
+[INSTALL.md](INSTALL.md) (A3 and B5); the import operations, their answers
+and limits are in the skein-api
+[public API reference](https://github.com/tryskein/skein-api/blob/main/docs/public-api.md).
+
 ### Write → event → live update
 
 ```
@@ -361,7 +382,10 @@ listener of `skein-api` have no host ports. The public REST
 API port of `skein-api` (5103) is published for API clients, and Garage's S3
 port is published so that browsers can follow presigned URLs. All three ports
 are bound to `127.0.0.1`. Ollama, Keycloak and SMTP are not part of the stack
-and are configured as external addresses.
+and are configured as external addresses. The public REST API port does not go
+through the nginx of `skein-frontend`, so the stack sets no request-body limit
+in front of the import route; only the TLS proxy the installation puts before
+port 5103 can add one ([INSTALL.md](INSTALL.md), A3).
 
 ### Kubernetes
 
@@ -383,6 +407,15 @@ and passed in as addresses. A single NATS node is sufficient: it carries only
 change notifications, and durability is in PostgreSQL. Example manifests and the
 installation guide are in `deploy/kubernetes/` and
 [INSTALL.md](INSTALL.md) (Target B).
+
+The public API host is its own Ingress (`skein-public-api`) or, in the Cilium
+variant, its own HTTPRoute. The example manifests set no request-body size on
+it: ingress-nginx then applies its default limit of 1 MiB (unless the
+controller's own configuration sets another), and the limit of the
+Cilium Gateway on that route has not been verified. A multipart import larger
+than that limit is refused at the edge before it reaches `skein-api`; either
+raise the limit for `/api/v1/imports` ([INSTALL.md](INSTALL.md), B5) or import
+by upload, which the edge does not hinder.
 
 The examples run **two replicas of each application service**. SignalR keeps
 connection state in the BFF replica that handled negotiation, so `/hub` uses
