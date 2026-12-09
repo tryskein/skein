@@ -219,8 +219,10 @@ by upload:  client ──POST /api/v1/imports/uploads (JSON)──► edge ─�
 
 `POST /api/v1/imports/retry` repeats an import by project and import id. The
 multipart way needs an edge that lets the whole file through; the upload way
-sends only small JSON bodies through the API edge, so it works behind any
-edge with the default 1 MiB limit. The edge settings per deployment are in
+sends only small JSON bodies through the API edge, so the API edge's default
+1 MiB limit does not stop it. The file then goes to the address in the storage
+form, and whatever stands in front of the object storage must accept the
+whole file. The edge settings per deployment are in
 [INSTALL.md](INSTALL.md) (A3 and B5); the import operations, their answers
 and limits are in the skein-api
 [public API reference](https://github.com/tryskein/skein-api/blob/main/docs/public-api.md).
@@ -415,7 +417,8 @@ controller's own configuration sets another), and the limit of the
 Cilium Gateway on that route has not been verified. A multipart import larger
 than that limit is refused at the edge before it reaches `skein-api`; either
 raise the limit for `/api/v1/imports` ([INSTALL.md](INSTALL.md), B5) or import
-by upload, which the edge does not hinder.
+by upload, whose calls through the API edge are small JSON bodies (the file
+itself goes to the object storage, whose edge must accept it).
 
 The examples run **two replicas of each application service**. SignalR keeps
 connection state in the BFF replica that handled negotiation, so `/hub` uses
