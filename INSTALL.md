@@ -113,7 +113,7 @@ example files, and keep the guarantees listed in their comments.
 
 | Service | Requirements |
 |---|---|
-| PostgreSQL | The extensions `pg_trgm` and `vector`, created in the application database by a privileged role before the first start (the application role cannot `CREATE EXTENSION`). Encoding UTF8 and a **non-C locale, all four fields**: provider `builtin`, builtin locale `C.UTF-8`, `lc-collate` `C.UTF-8` and `lc-ctype` `C.UTF-8`. A partial setup (a locale provider without `lc-ctype`) looks right but still breaks non-ASCII search and duplicate detection; the locale cannot be changed without a dump and restore. [DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 1 has the reasoning, a CloudNativePG snippet and the check query; run the check of section 7 point 3 against the real database. The compose file uses PostgreSQL 18 with pgvector. Size `max_connections` for skein-api's two connection pools: one process opens up to 2 x max(2, `DATABASE_MAX_CONNS`) + 1 connections, so plan 2 x `DATABASE_MAX_CONNS` x replicas plus headroom for a rolling update, the background workers and other clients (`DATABASE_MAX_CONNS` in the [skein-api reference](https://github.com/tryskein/skein-api/blob/main/docs/env-reference.md)). |
+| PostgreSQL | The extensions `pg_trgm` and `vector`, created in the application database by a privileged role before the first start (the application role cannot `CREATE EXTENSION`). Encoding UTF8 and a **non-C locale, all four fields**: provider `builtin`, builtin locale `C.UTF-8`, `lc-collate` `C.UTF-8` and `lc-ctype` `C.UTF-8`. A partial setup (a locale provider without `lc-ctype`) looks right but still breaks non-ASCII search and duplicate detection; the locale cannot be changed without a dump and restore. [DEPLOYMENT-NOTES.md](DEPLOYMENT-NOTES.md) section 1 has the reasoning, a CloudNativePG snippet and the check query; run the check of section 7 point 3 against the real database. The compose file uses PostgreSQL 18 with pgvector. Size `max_connections` for skein-api's two connection pools: with n = max(2, `DATABASE_MAX_CONNS`), one process opens up to 2 x n + 1 connections, so plan 2 x n x replicas plus headroom for a rolling update, the connection of each process's import janitor and other clients (`DATABASE_MAX_CONNS` in the [skein-api reference](https://github.com/tryskein/skein-api/blob/main/docs/env-reference.md)). |
 | Redis or Valkey | **Persistent** (append-only file or equivalent). It holds the browser sessions and the cookie-encryption keys of skein-web; a Redis that starts empty signs everybody out. Losing it loses no business data. The bundled Compose stack and the Kubernetes example ship Valkey, which is what we test with; Redis works too. Any other Redis-compatible server needs the `redis://` URL form and persistence, without a guarantee. |
 | NATS | NATS Core, one node is enough. No JetStream, no volume. It carries change notifications; durability is in PostgreSQL. Restrict who can connect. |
 | Object storage | An S3-compatible service reachable by the pods **and by the people's browsers**: the browser uploads and downloads directly with presigned links. It must support **path-style** addressing, presigned POST and GET, and CORS on the bucket. `S3_PUBLIC_URL` must be an address the browser can open and must be `https` when the UI is. The service in front of it (ingress, load balancer) must pass the `Host` header unchanged, because the signature covers it, and must accept request bodies up to `SKEIN_ATTACHMENT_MAX_SIZE_BYTES` (500 MB by default) without buffering them to a small limit. skein-api sets the bucket CORS rule itself at start from `S3_CORS_ALLOWED_ORIGINS` (in Compose the default is the public address; in the Kubernetes example the ConfigMap sets it), so its key needs the right to do that, or you set the rule by hand and set the variable empty. Create the bucket and give the key read and write on it, or give the key the right to create it; if `S3_URL` is set and the store is unreachable or the key is wrong, skein-api exits at start. The variables are listed in the skein-api reference and explained in group F below. Garage is the single-node store the Compose installation bundles and tests; any service that meets the points above will do. |
@@ -266,8 +266,8 @@ advisory lock, so one applies them and the others see nothing to do.
   `/api/v1/imports/uploads` and `/api/v1/imports/retry` beside it); it is the
   only route that accepts a body larger than 1 MiB, a `multipart/form-data`
   request carrying the manifest file: up to the import file limit (10 MiB)
-  plus 64 KiB for the parameters and the form, read within 60 s from the
-  start of the request, both enforced by skein-api itself. The example manifests set no body
+  plus 64 KiB for the parameters and the form, with 60 s to read the body
+  once the headers are read, both enforced by skein-api itself. The example manifests set no body
   size on the public API host:
   - **ingress-nginx** then refuses bodies over 1 MiB with 413 (its default
     `proxy-body-size`, unless the controller's ConfigMap sets another). For
@@ -597,8 +597,8 @@ apart from switching the API off, the application does not restrict that.
   `/api/v1/imports/retry` are beside it. It is the only route of the public
   API that accepts a body larger than 1 MiB: a `multipart/form-data` request
   carrying the manifest file: up to the import file limit (10 MiB) plus
-  64 KiB for the parameters and the form, read within 60 s from the start of
-  the request, both enforced by skein-api itself. The compose stack puts nothing else in
+  64 KiB for the parameters and the form, with 60 s to read the body once the
+  headers are read, both enforced by skein-api itself. The compose stack puts nothing else in
   front of port 5103; a TLS proxy the person adds can impose a lower limit of
   its own. nginx refuses bodies over 1 MiB by default (`client_max_body_size`
   1m, answer 413): in the API site, add an exact `location = /api/v1/imports`
