@@ -28,10 +28,14 @@ data:
   # HTTPRoute); the nginx of the skein-frontend image targets 5104.
   SKEIN_MCP_PORT: "5104"
 
-  # Pool size PER POD. replicas x DATABASE_MAX_CONNS, plus one extra pod during
-  # a rolling update (maxSurge: 1), must stay below max_connections of your
-  # PostgreSQL. 2 replicas + 1 surge = 3 x 20 = 60.
-  DATABASE_MAX_CONNS: "20"
+  # Pool size PER POD. A skein-api process opens up to 2 x DATABASE_MAX_CONNS
+  # + 1 connections (the main pool, the counter-lock pool of the same size and
+  # the import janitor; DATABASE_MAX_CONNS in skein-api's docs/env-reference.md).
+  # (replicas + 1 extra pod during a rolling update, maxSurge: 1) x that must
+  # stay below max_connections of your PostgreSQL with headroom for other
+  # clients: 3 x (2 x 15 + 1) = 93 against the 100 of the example PostgreSQL in
+  # optional-dependencies/. Raise it together with max_connections.
+  DATABASE_MAX_CONNS: "15"
 
   # NATS Core address (no JetStream is used). The default points at the example
   # in optional-dependencies/; use your own NATS here.
