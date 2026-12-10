@@ -206,8 +206,9 @@ served by the instance at `/api/v1/openapi.json`.
 
 Every route of the public port takes JSON bodies of at most 1 MiB, except the
 import route `POST /api/v1/imports`: it also takes `multipart/form-data` with
-the manifest file, up to the import file limit plus the envelope, with a
-body-read time of its own. Two ways bring a file in:
+the manifest file, up to the import file limit (10 MiB) plus 64 KiB for the
+parameters and the envelope, read within 60 s from the start of the request.
+Two ways bring a file in:
 
 ```
 multipart:  client ──POST /api/v1/imports (file + parameters)──► edge ──► skein-api public port
