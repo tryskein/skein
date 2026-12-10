@@ -219,9 +219,13 @@ by upload:  client ──POST /api/v1/imports/uploads (JSON)──► edge ─�
             client ──POST /api/v1/imports {uploadId, …} (JSON)──► edge ──► skein-api public port
 ```
 
-`POST /api/v1/imports/retry` takes a project and an import id and writes
-nothing: it returns the outcome of a finished import, or waits for one that
-is still running. The
+`POST /api/v1/imports/retry` takes a project and an import id. It does not
+start or continue writing issues: it answers the outcome of that import with
+a fresh link to its result or report, and while the import runs it waits for
+the outcome within the call's window (202 when the window ends first). When
+the executor of a running import has lost its lease, the call ends that pass
+itself, as the import janitor would. Its answers and refusals are in the
+public API reference below. The
 multipart way needs an edge that lets the whole file through; the upload way
 sends only small JSON bodies through the API edge, so the API edge's default
 1 MiB limit does not stop it. The file then goes to the address in the storage
