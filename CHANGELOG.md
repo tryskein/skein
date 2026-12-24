@@ -7,6 +7,7 @@ flat, dated log across all of them. Newest first.
 
 ## Recent Changes
 
+- 2026-12-24 [Skein 2.8.0 · skein-api v2.8.0 · skein-web v2.2.2 · skein-frontend v2.3.2] [RELEASE] Skein 2.8.0. Service releases: [skein-api 2.8.0](https://github.com/tryskein/skein-api/releases/tag/2.8.0), [skein-web 2.2.2](https://github.com/tryskein/skein-web/releases/tag/2.2.2), [skein-frontend 2.3.2](https://github.com/tryskein/skein-frontend/releases/tag/2.3.2).
 - 2026-12-17 [Skein 2.7.0 · skein-api v2.7.0 · skein-web v2.2.2 · skein-frontend v2.3.2] [RELEASE] Skein 2.7.0. Service releases: [skein-api 2.7.0](https://github.com/tryskein/skein-api/releases/tag/2.7.0), [skein-web 2.2.2](https://github.com/tryskein/skein-web/releases/tag/2.2.2), [skein-frontend 2.3.2](https://github.com/tryskein/skein-frontend/releases/tag/2.3.2).
 - 2026-12-10 [Skein 2.6.0 · skein-api v2.6.0 · skein-web v2.2.2 · skein-frontend v2.3.2] [RELEASE] Skein 2.6.0. Service releases: [skein-api 2.6.0](https://github.com/tryskein/skein-api/releases/tag/2.6.0), [skein-web 2.2.2](https://github.com/tryskein/skein-web/releases/tag/2.2.2), [skein-frontend 2.3.2](https://github.com/tryskein/skein-frontend/releases/tag/2.3.2).
 - 2026-12-08 [Skein 2.5.0 · skein-api v2.5.0 · skein-web v2.2.0 · skein-frontend v2.3.1] [RELEASE] Skein 2.5.0. Service releases: [skein-api 2.5.0](https://github.com/tryskein/skein-api/releases/tag/2.5.0), [skein-web 2.2.0](https://github.com/tryskein/skein-web/releases/tag/2.2.0), [skein-frontend 2.3.1](https://github.com/tryskein/skein-frontend/releases/tag/2.3.1).
